@@ -105,14 +105,20 @@ def wave_disp(x, z, t):
     return (qa * WDX.reshape(qa.shape) * c).sum(0), (WA.reshape(qa.shape) * s).sum(0), (qa * WDZ.reshape(qa.shape) * c).sum(0)
 
 
-def sea_h(x, z, t):
+DAMP = np.where([w["L"] >= 9 for w in WV], np.exp(-WK * S["smith"]), 1.0)  # round the hull the longer waves settle to what it rides on
+
+
+def sea_h(x, z, t, hull=False):
     x, z = np.asarray(x, float), np.asarray(z, float)
     t = np.broadcast_to(np.asarray(t, float), x.shape)
     px, pz = x.copy(), z.copy()
     for _ in range(4):
         dx, _, dz = wave_disp(px, pz, t)
         px, pz = x - dx, z - dz
-    return wave_disp(px, pz, t)[1]
+    if not hull:
+        return wave_disp(px, pz, t)[1]
+    f = np.multiply.outer(WK * WDX, px) + np.multiply.outer(WK * WDZ, pz) - np.multiply.outer(WW, t) + WPH.reshape(-1, *([1] * np.ndim(px)))
+    return (np.sin(f) * (WA * DAMP).reshape(-1, *([1] * np.ndim(px)))).sum(0)
 
 
 BT = {k: np.array(v) for k, v in S["boat"].items()}
@@ -555,7 +561,7 @@ for i in range(26):
     CHOP.append(dict(L=L, k=k, A=A, w=math.sqrt(G * k), dx=math.cos(ang), dz=math.sin(ang), Q=0.014 / (k * A), ph=crng.random() * 6.283))
 ALLW = list(WV) + CHOP
 
-waves_g, wt2, win, wout = group_tree("X12 Waves", [("P0", "NodeSocketVector"), ("Time", "NodeSocketFloat"), ("Dist", "NodeSocketFloat")],
+waves_g, wt2, win, wout = group_tree("X12 Waves", [("P0", "NodeSocketVector"), ("Time", "NodeSocketFloat"), ("Dist", "NodeSocketFloat"), ("Near", "NodeSocketFloat")],
                                      [("Disp", "NodeSocketVector"), ("Jac", "NodeSocketFloat"), ("Height", "NodeSocketFloat")])
 acc, J = (0.0, 0.0, 0.0), (1.0, 1.0, 0.0)
 for w in ALLW:
@@ -564,7 +570,10 @@ for w in ALLW:
     amp = wt2.ss(w["L"] * 40, w["L"] * 120, win.outputs["Dist"], A, 0.0)
     ac, as_ = wt2.mul(amp, wt2.math("COSINE", f)), wt2.mul(amp, wt2.math("SINE", f))
     acc = wt2.vec("MULTIPLY_ADD", (Q * w["dx"], -Q * w["dz"], 0.0), ac, acc)
-    acc = wt2.vec("MULTIPLY_ADD", (0.0, 0.0, 1.0), as_, acc)
+    lift = as_
+    if w["L"] >= 9 and "ph" in w and w in WV:
+        lift = wt2.mul(as_, wt2.sub(1.0, wt2.mul(win.outputs["Near"], 1.0 - math.exp(-k * S["smith"]))))
+    acc = wt2.vec("MULTIPLY_ADD", (0.0, 0.0, 1.0), lift, acc)
     J = wt2.vec("MULTIPLY_ADD", (-Q * k * w["dx"] ** 2, -Q * k * w["dz"] ** 2, -Q * k * w["dx"] * w["dz"]), as_, J)
 js = wt2.sep(J)
 wt2.set(wout.inputs["Disp"], acc)
@@ -605,16 +614,25 @@ def foam_raster(t, p0):
     return t.sep(t.rgb(inn, cf, cn))  # R foam, G age, B wake wave height
 
 
+# how close to the hull (1 within 2.5 m of it, 0 beyond 9 m); the boat's place and heading are set every frame
+rel = ot.sep(ot.vec("SUBTRACT", P0, ot.xyz(ot.value(0.0, "hullx"), ot.value(0.0, "hully"), 0.0)))
+hfx, hfy = ot.value(1.0, "hullfx"), ot.value(0.0, "hullfy")
+alongh = ot.add(ot.mul(rel[0], hfx), ot.mul(rel[1], hfy))
+across = ot.sub(ot.mul(rel[1], hfx), ot.mul(rel[0], hfy))
+beyond = ot.mx(ot.sub(ot.math("ABSOLUTE", alongh), 5.5), 0.0)
+r_hull = ot.math("SQRT", ot.add(ot.mul(beyond, beyond), ot.mul(across, across)))
+NEAR = ot.ss(2.5, 9.0, r_hull, 1.0, 0.0)
+
 # displacement
 wd = ot.new("ShaderNodeGroup", node_tree=waves_g)
-ot.set(wd.inputs["P0"], P0); ot.set(wd.inputs["Time"], V_TIME); ot.set(wd.inputs["Dist"], dist)
+ot.set(wd.inputs["P0"], P0); ot.set(wd.inputs["Time"], V_TIME); ot.set(wd.inputs["Dist"], dist); ot.set(wd.inputs["Near"], NEAR)
 fr_d = foam_raster(ot, P0)
 disp = ot.vec("ADD", wd.outputs["Disp"], ot.xyz(0.0, 0.0, ot.add(fr_d[2], ot.mul(fr_d[0], 0.04))))
 vd = ot.new("ShaderNodeVectorDisplacement", {"Vector": disp, "Midlevel": 0.0, "Scale": 1.0}, space="OBJECT")
 ot.set(oout.inputs["Displacement"], vd.outputs[0])
 # surface
 ws = ot.new("ShaderNodeGroup", node_tree=waves_g)
-ot.set(ws.inputs["P0"], P0); ot.set(ws.inputs["Time"], V_TIME); ot.set(ws.inputs["Dist"], dist)
+ot.set(ws.inputs["P0"], P0); ot.set(ws.inputs["Time"], V_TIME); ot.set(ws.inputs["Dist"], dist); ot.set(ws.inputs["Near"], NEAR)
 fr = foam_raster(ot, P0)
 height, jac = ws.outputs["Height"], ws.outputs["Jac"]
 drift = ot.vec("ADD", P0, ot.xyz(ot.mul(V_TIME, -0.6), 0.0, 0.0))
@@ -1154,10 +1172,10 @@ def emit_spray(w):
         birth = np.floor((w - phs * life) / life) * life + phs * life
         age = w - birth
         st = boat_at(np.maximum(birth, 0))
-        v, slam = st["v"], clamp(-st["bowV"] / 2.5, 0, 1.4)
+        v, slam = st["v"], clamp(st["hit"] * 0.8, 0, 1.4)
         n = sp["n"]
         if kind == "bow":
-            amt = sstep(9, 20, v) * 0.8 + slam * mixf(0.25, 0.8, sstep(6, 16, v))
+            amt = sstep(9, 20, v) * 0.8 * st["wet"] + slam * mixf(0.25, 0.8, sstep(6, 16, v))
             side = np.where(s[:, 0] < 0.5, -1.0, 1.0)
             lx = mixf(0.8, 3.8, s[:, 1])
             local = np.stack([lx, mixf(-0.05, 0.25, s[:, 2]), side * 1.78 * np.sqrt(np.maximum(0, 1 - (lx / 6.3) ** 2))], -1)
@@ -1168,7 +1186,7 @@ def emit_spray(w):
             d[:, 1] = up
             L_ = life
         else:
-            amt = sstep(11, 21, v)
+            amt = sstep(11, 21, v) * st["prop"]
             lz = np.array([-0.74, 0.0, 0.74])[np.minimum((s[:, 0] * 3).astype(int), 2)]
             p0 = to_world(st, np.stack([np.full(n, -6.35), np.full(n, -0.05), lz], -1))
             d = st["Fh"] * (v * mixf(0.35, 0.75, s[:, 1]))[:, None] + st["Rh"] * ((s[:, 2] - 0.5) * 3)[:, None]
@@ -1198,6 +1216,42 @@ def emit_spray(w):
         off += n
     cat = lambda L, k=0: np.concatenate(L) if L else np.zeros((0, 3) if k else (0,))
     return cat(Pm, 1), cat(Sm), cat(Am), cat(Pd, 1), cat(Vd, 1), cat(Rd)
+
+
+# a landing throws a sheet of water out from both sides of the hull
+NS, SD = 3200, 16
+SHEET = RNG.random((NS, 5))
+SJIT, SJITV = RNG.normal(0, 1, (NS, SD, 3)), RNG.normal(0, 1, (NS, SD, 3))
+SRAD = 0.005 + 0.02 * RNG.random((NS, SD)) ** 2
+
+
+def emit_landings(w):
+    """Droplets (P, velocity, radius) of the sheets still in the air. No mist: as a volume it reads as smoke."""
+    out = [[] for _ in range(3)]
+    for hit in S["landings"]:
+        age = w - hit["t"]
+        if age <= 0 or age > 1.7:
+            continue
+        k = float(clamp(hit["k"] / 2, 0.2, 1.3))
+        st = boat_at(np.full(NS, hit["t"]))
+        s, v, drag = SHEET, st["v"], 1.4
+        side = np.where(s[:, 0] < 0.5, -1.0, 1.0)
+        p0 = to_world(st, np.stack([mixf(-3.5, 3.8, s[:, 1]), np.full(NS, -0.1), side * 1.75], -1))
+        d = st["Rh"] * (side * mixf(2, 9, s[:, 2]) * (0.5 + 0.5 * k))[:, None] + st["Fh"] * (v * 0.5)[:, None]
+        d[:, 1] = mixf(1.5, 7, s[:, 3]) * (0.4 + 0.6 * k)
+        P = p0 + d * (1 - math.exp(-drag * age)) / drag
+        P[:, 1] -= 0.4 * G * age * age * (0.8 + 0.4 * s[:, 0])
+        vel = d * math.exp(-drag * age)
+        vel[:, 1] -= 0.8 * G * age
+        idx = np.nonzero((s[:, 4] <= k) & (P[:, 1] >= sea_h(P[:, 0], P[:, 2], w) - 0.1))[0]
+        size = 0.05 + age * (0.25 + 0.3 * s[idx, 0])
+        a = 0.17 * min(1.0, k) * max(0.0, 1 - age / 1.7) ** 1.5 * float(sstep(0, 0.05, age))
+        dp = P[idx][:, None, :] + SJIT[idx] * (size * 0.6)[:, None, None]
+        dv = vel[idx][:, None, :] + SJITV[idx] * 0.8
+        live = RNG.random(dp.shape[:2]) < min(1.0, a * 6)
+        for lst, val in zip(out, (dp[live], dv[live], SRAD[idx][live])):
+            lst.append(val)
+    return tuple(np.concatenate(x) for x in out) if out[0] else None
 
 
 MSL = {k: np.array(v) for k, v in S["msl"].items() if k != "T"}
@@ -1338,12 +1392,13 @@ def foam_rasters(f, t):
     left = np.array([-fwd[1], fwd[0], 0.0])
     v = rowf[LAY["v"]]
     tr = rowf[LAY["trail"]:LAY["trail"] + 4 * S["trail"]["n"]].reshape(-1, 4)
+    tw = rowf[LAY["trailWet"]:LAY["trailWet"] + S["trail"]["n"]]
     trail = []
-    for x, z, age, spd in tr:
+    for (x, z, age, spd), wet in zip(tr, tw):
         if age < 0:
             break
-        trail.append((x, -z, age, spd))
-    trail = np.array(trail) if trail else np.zeros((0, 4))
+        trail.append((x, -z, age, spd, wet))
+    trail = np.array(trail) if trail else np.zeros((0, 5))
     ships = []
     for i, sh in enumerate(S["ships"]):
         m = obj_m(rowf[LAY["ships"] + 16 * i:LAY["ships"] + 16 * i + 16])
@@ -1379,9 +1434,10 @@ def foam_rasters(f, t):
             age = a[2] + (b[2] - a[2]) * uu
             spd = a[3] + (b[3] - a[3]) * uu
             width = 1.5 + 0.5 * age + 0.03 * spd * age
-            wk = np.exp(-(dist / width) ** 2) * np.exp(-age / (6.0 + 0.45 * spd)) * np.clip(spd / 14, 0.15, 1)
+            wet = a[4] + (b[4] - a[4]) * uu
+            wk = np.exp(-(dist / width) ** 2) * np.exp(-age / (6.0 + 0.45 * spd)) * np.clip(spd / 14, 0.15, 1) * wet
             arm = 1.4 + age * spd * 0.33
-            armp = inside * np.exp(-((dist - arm) / (1.0 + 0.25 * age)) ** 2) * np.exp(-age / 5.0) * np.clip((spd - 4) / 10, 0, 1)
+            armp = inside * np.exp(-((dist - arm) / (1.0 + 0.25 * age)) ** 2) * np.exp(-age / 5.0) * np.clip((spd - 4) / 10, 0, 1) * wet
             sub_f = foam[j0:j1, i0:i1]
             newf = np.maximum(wk, armp * 0.35)
             better = newf > sub_f
@@ -1396,7 +1452,15 @@ def foam_rasters(f, t):
         along = sstep(-6.2, -4.5, lx) * sstep(6.3, 4.8, lx)
         hullf = np.exp(-(np.maximum(edge, 0) / (0.28 + 0.025 * v)) ** 2) * (0.4 + 0.5 * min(1, v / 15)) * along
         bow = np.exp(-(np.maximum(edge, 0) / (0.35 + 0.05 * v)) ** 2) * np.clip((v - 6) / 12, 0, 1) * sstep(-1, 2, lx) * sstep(6.3, 4.5, lx)
-        foam = np.maximum(foam, np.maximum(hullf, bow))
+        alongside = np.maximum(hullf, bow)
+        near = alongside > 0.02
+        if near.any():
+            # the water's height in the boat's frame: the keel is at -0.45
+            xn, yn = X[near], Y[near]
+            p = np.stack([xn, yn, sea_h(xn, -yn, t, hull=True), np.ones_like(xn)], -1)
+            ly_boat = p @ np.array(bm.inverted())[2]
+            alongside[near] *= sstep(-0.6, -0.2, ly_boat)
+        foam = np.maximum(foam, alongside)
         for (sp, d, L, Bm) in ships:
             rel_x, rel_y = X - sp[0], Y - sp[1]
             al_ = rel_x * d[0] + rel_y * d[1]
@@ -1613,8 +1677,13 @@ VOL_MATS = [bpy.data.materials[f"{k} volume"] for k in VOL_SPEC]
 
 def update_frame(f):
     t = f / FPS
+    # dicing is in screen pixels: through a narrow lens (the 0.8 deg EO/IR shot) 1 px means millimetre-sized ocean
+    # micropolygons and tens of GB; keep the same world-space detail as a ~30 deg lens instead
+    scene.cycles.dicing_rate = DICING * max(1.0, 30.0 / float(fov[f]))
     cp = cam_ms[f].translation
-    for k, v in (("time", t), ("camx", cp.x), ("camy", cp.y), ("camz", cp.z)):
+    bm = obj_m(FR[f, LAY["boat"]:LAY["boat"] + 16])
+    fwd = (bm.to_3x3() @ Vector((1, 0, 0))).to_2d().normalized()
+    for k, v in (("time", t), ("camx", cp.x), ("camy", cp.y), ("camz", cp.z), ("hullx", bm.translation.x), ("hully", bm.translation.y), ("hullfx", fwd.x), ("hullfy", fwd.y)):
         set_value(ocean_m, k, v)
     for m in VOL_MATS:
         set_value(m, "time", t * 0.15)
@@ -1624,13 +1693,16 @@ def update_frame(f):
         set_value(ocean_m, f"{key}_cy", cy_)
     # spray
     Pm, Sm, Am, Pd, Vd, Rd = emit_spray(t)
+    ld = emit_landings(t)
+    if ld is not None:
+        Pd = np.concatenate([Pd, ld[0]]); Vd = np.concatenate([Vd, ld[1]]); Rd = np.concatenate([Rd, ld[2]])
     fx, splash = emit_fx(t)
     sd = splash_drops(splash)
     if sd is not None:
         Pd = np.concatenate([Pd, sd[0]]); Vd = np.concatenate([Vd, sd[1]]); Rd = np.concatenate([Rd, sd[2]])
         Pm = np.concatenate([Pm, sd[3]]); Sm = np.concatenate([Sm, sd[4]]); Am = np.concatenate([Am, sd[5]])
     set_cloud(DROPS, b3(Pd) if len(Pd) else np.zeros((0, 3)), Rd, b3(Vd) if len(Vd) else None)
-    put_volume("mist", Pm, sigma_of(Am, Sm) * 0.9, Sm * 0.5)
+    put_volume("mist", Pm, sigma_of(Am, Sm) * 0.4, Sm * 0.4)
     for k in ("white", "dark", "fire"):
         put_volume(k, *fx[k])
     # lights: the launch flash, the motor, the intercept's flash and fireball

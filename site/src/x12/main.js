@@ -7,8 +7,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createStage, lin, NOISE } from '../shared/stage';
+import { G, WAVES, seaH } from './sea';
+import { simulate, SMITH } from './dynamics';
 
-const DUR = 78, G = 9.81, DEG = Math.PI / 180;
+const DUR = 78, DEG = Math.PI / 180;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const sstep = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const mix = (a, b, u) => a + (b - a) * u;
@@ -28,30 +30,17 @@ function keyed(keys, t) {
   });
 }
 
-// ---------- sea: Gerstner swell, the same numbers on the CPU (boat motion) and the GPU (water surface) ----------
-// Waves run mostly toward -x, so the boat heading up the fjord meets them on the bow. Each wave gives 0.1 of the 0.8 steepness budget.
-const SWELL = 1.3; // rougher than the first cut: the long swell is 30 % higher, steepness unchanged
-const WAVES = [[48, 0.52, 180], [31, 0.36, 160], [22, 0.26, 205], [14, 0.15, 170], [9, 0.09, 195], [6, 0.055, 150], [3.8, 0.032, 215], [2.4, 0.018, 175]]
-  .map(([L, A, deg]) => [L, A * (L > 10 ? SWELL : 1), deg])
-  .map(([L, A, deg], i) => { const k = 2 * Math.PI / L; return { L, k, A, w: Math.sqrt(G * k), dx: Math.cos(deg * DEG), dz: Math.sin(deg * DEG), Q: 0.8 / (k * A * 8), ph: i * 1.7 }; });
-const _wd = { x: 0, y: 0, z: 0 };
-function waveDisp(x, z, t, o = _wd) {
-  let dx = 0, dy = 0, dz = 0;
-  for (const w of WAVES) { const f = w.k * (w.dx * x + w.dz * z) - w.w * t + w.ph, c = Math.cos(f); dx += w.Q * w.A * w.dx * c; dz += w.Q * w.A * w.dz * c; dy += w.A * Math.sin(f); }
-  o.x = dx; o.y = dy; o.z = dz; return o;
-}
-/** Sea surface height at world (x, z): undo the horizontal Gerstner shift first. */
-function seaH(x, z, t) {
-  let px = x, pz = z;
-  for (let i = 0; i < 4; i++) { waveDisp(px, pz, t); px = x - _wd.x; pz = z - _wd.z; }
-  return waveDisp(px, pz, t).y;
-}
+// ---------- sea: the Gerstner swell of sea.js, the same numbers on the CPU (boat dynamics) and the GPU (water surface) ----------
 const f5 = v => v.toFixed(5);
+const hullDamp = w => w.L < 9 ? '' : `*mix(1.0, ${f5(Math.exp(-w.k * SMITH))}, near)`;
 const WAVE_GLSL = `
+uniform vec4 uHull;   // the boat's position (x, z) and heading (cos, sin)
+float hullNear(vec2 p){ vec2 d = p - uHull.xy; float lx = dot(d, uHull.zw), ly = dot(d, vec2(-uHull.w, uHull.z));
+  return 1.0 - smoothstep(2.5, 9.0, length(vec2(max(abs(lx) - 5.5, 0.0), ly))); }
 vec3 waveDisp(vec2 p, float dist){
-  vec3 d = vec3(0.0); float f, a;
+  vec3 d = vec3(0.0); float f, a, near = hullNear(p);
   ${WAVES.map(w => `f = ${f5(w.k)}*dot(vec2(${f5(w.dx)}, ${f5(w.dz)}), p) - ${f5(w.w)}*uTime + ${f5(w.ph)}; a = ${f5(w.A)}*(1.0 - smoothstep(${(w.L * 40).toFixed(1)}, ${(w.L * 120).toFixed(1)}, dist));
-  d.xz += ${f5(w.Q)}*a*vec2(${f5(w.dx)}, ${f5(w.dz)})*cos(f); d.y += a*sin(f);`).join('\n  ')}
+  d.xz += ${f5(w.Q)}*a*vec2(${f5(w.dx)}, ${f5(w.dz)})*cos(f); d.y += a*sin(f)${hullDamp(w)};`).join('\n  ')}
   return d;
 }
 void waveNormal(vec2 p, float dist, float fw, out vec3 n, out float jac){
@@ -107,48 +96,28 @@ function terrainH(x, z) {
   return 2 + M * rise + 40 * fbm(x / 230, z / 230, 4) * rise + Math.min(d * 0.25, 6) + skerry;
 }
 
-// ---------- boat track: speed profile, heading from the track, heave/pitch/roll from the sea under the hull ----------
+// ---------- boat track: commanded speed and heading; speed, heave, pitch and roll come from the dynamics (dynamics.js) ----------
 const X0 = -760;
-const SPEED = w => w < 5.5 ? 21 : w < 12 ? mix(21, 7, sstep(5.5, 12, w)) : w < 46 ? 7 : w < 69 ? mix(7, 23.5, sstep(46, 51.5, w)) : mix(23.5, 15, sstep(69, 76, w));
+const SPEED = w => w < 4 ? 16 : w < 10 ? mix(16, 7, sstep(4, 10, w)) : w < 46 ? 7 : w < 69 ? mix(7, 23.5, sstep(46, 51.5, w)) : mix(23.5, 15, sstep(69, 76, w));
 const DW = 1 / 60, NP = Math.ceil((DUR + 2) / DW) + 2;
 const BOAT = (() => {
-  const P = { x: new Float64Array(NP), y: new Float32Array(NP), z: new Float64Array(NP), yaw: new Float32Array(NP), pitch: new Float32Array(NP), roll: new Float32Array(NP), v: new Float32Array(NP), bowV: new Float32Array(NP) };
-  let s = 0;
-  const raw = { h: new Float32Array(NP), p: new Float32Array(NP), r: new Float32Array(NP) };
-  for (let i = 0; i < NP; i++) {
-    const w = i * DW;
-    if (i) s += SPEED(w - DW / 2) * DW;
-    const x = X0 + s, z = BOAT_Z(x), dz = (BOAT_Z(x + 0.5) - BOAT_Z(x - 0.5));
-    const yaw = Math.atan2(dz, 1) + 0.025 * Math.sin(0.6 * w) + 0.012 * Math.sin(1.7 * w + 1);
-    P.x[i] = x; P.z[i] = z; P.yaw[i] = yaw; P.v[i] = SPEED(w);
-    const c = Math.cos(yaw), sn = Math.sin(yaw), at = (fx, fz) => seaH(x + c * fx - sn * fz, z + sn * fx + c * fz, w);
-    const hb = at(4.2, 0), hs = at(-4.6, 0), hp = at(0, -1.6), hst = at(0, 1.6);
-    raw.h[i] = (hb + hs + hp + hst) / 4; raw.p[i] = Math.atan2(hb - hs, 8.8); raw.r[i] = -Math.atan2(hst - hp, 3.2);
-  }
-  // the hull's inertia: a short gaussian on the sea it sits on; at speed it skims the short waves and pitches harder on the long ones
+  const track = (s, w) => { const x = X0 + s; return { x, z: BOAT_Z(x), yaw: Math.atan2(BOAT_Z(x + 0.5) - BOAT_Z(x - 0.5), 1) + 0.025 * Math.sin(0.6 * w) + 0.012 * Math.sin(1.7 * w + 1) }; };
+  const P = simulate({ seaH, speed: SPEED, track, n: NP, dt: DW });
   const smooth = (a, sig) => { const R = Math.ceil(sig * 3 / DW), ker = Array.from({ length: 2 * R + 1 }, (_, k) => Math.exp(-(((k - R) * DW) ** 2) / (2 * sig * sig))), out = new Float32Array(NP);
     for (let i = 0; i < NP; i++) { let sum = 0, ws = 0; for (let k = -R; k <= R; k++) { const j = clamp(i + k, 0, NP - 1); sum += a[j] * ker[k + R]; ws += ker[k + R]; } out[i] = sum / ws; } return out; };
-  const h = smooth(raw.h, 0.16), p = smooth(raw.p, 0.17), r = smooth(raw.r, 0.26);
+  P.yCam = smooth(P.y, 0.9);                             // the height a camera flying alongside holds
+  P.vShown = smooth(P.v, 0.6);                           // the speed readout
+  P.hit = new Float32Array(NP);                          // the last impact, dying away
+  P.bowV = new Float32Array(NP);
+  P.landings = [];
   for (let i = 0; i < NP; i++) {
-    const v = P.v[i], plane = sstep(9, 19, v), yr = (P.yaw[Math.min(i + 1, NP - 1)] - P.yaw[Math.max(i - 1, 0)]) / (2 * DW);
-    P.y[i] = h[i] * 0.95 + 0.18 * plane - 0.16;
-    P.pitch[i] = p[i] * (0.85 + 0.35 * plane) + (4.2 * sstep(4, 10, v) - 1.8 * sstep(12, 22, v)) * DEG;
-    P.roll[i] = r[i] * 0.75 - yr * v * 0.03;
-  }
-  // the transom's buoyancy: wherever a crest would climb the outboards, lift the hull and trim the stern up, smoothly
-  for (let pass = 0; pass < 3; pass++) {
-    const ex = new Float32Array(NP);
-    for (let i = 0; i < NP; i++) {
-      const c = Math.cos(P.yaw[i]), sn = Math.sin(P.yaw[i]), w = i * DW;
-      const hw = seaH(P.x[i] - c * 5.9, P.z[i] - sn * 5.9, w);
-      ex[i] = Math.max(0, hw - (P.y[i] - 5.9 * Math.sin(P.pitch[i])) - 0.18);
+    P.hit[i] = Math.max(P.slam[i], i ? P.hit[i - 1] * Math.exp(-DW / 0.25) : 0);
+    const a = Math.max(0, i - 2), b = Math.min(NP - 1, i + 2); P.bowV[i] = ((P.y[b] + 4 * Math.sin(P.pitch[b])) - (P.y[a] + 4 * Math.sin(P.pitch[a]))) / ((b - a) * DW);
+    if (P.slam[i] > 0.5 && !(i * DW - P.landings.at(-1)?.t < 0.4)) {
+      let k = 0; for (let j = i; j < Math.min(NP, i + 12); j++) k = Math.max(k, P.slam[j]);
+      P.landings.push({ t: i * DW, k });
     }
-    const R = Math.round(0.25 / DW), mx = new Float32Array(NP);
-    for (let i = 0; i < NP; i++) { let m = 0; for (let k = -R; k <= R; k++) m = Math.max(m, ex[clamp(i + k, 0, NP - 1)]); mx[i] = m; }
-    const e = smooth(mx, 0.12);
-    for (let i = 0; i < NP; i++) { P.y[i] += 0.6 * e[i]; P.pitch[i] -= 0.45 * e[i] / 5.9; }
   }
-  for (let i = 0; i < NP; i++) { const a = Math.max(0, i - 2), b = Math.min(NP - 1, i + 2); P.bowV[i] = ((P.y[b] + 4 * Math.sin(P.pitch[b])) - (P.y[a] + 4 * Math.sin(P.pitch[a]))) / ((b - a) * DW); }
   return P;
 })();
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _one = V3(1, 1, 1), _v = V3(), _m = new THREE.Matrix4();
@@ -162,10 +131,13 @@ function boatAt(w, o = {}, soft = 1) {
   o.Fh = (o.Fh || V3()).set(Math.cos(yaw), 0, Math.sin(yaw));
   o.Rh = (o.Rh || V3()).set(-Math.sin(yaw), 0, Math.cos(yaw));
   o.v = L(BOAT.v); o.bowV = L(BOAT.bowV); o.yaw = yaw;
+  o.wet = L(BOAT.wet); o.prop = L(BOAT.prop); o.hit = L(BOAT.hit); o.yCam = L(BOAT.yCam); o.vShown = L(BOAT.vShown);
   o.vel = (o.vel || V3()).copy(o.Fh).multiplyScalar(o.v);
   return o;
 }
 const B = boatAt(0), Bc = boatAt(0);
+/** boatAt for a camera: the height follows the boat only `ride` of the way, so it moves within the frame. */
+function camBoat(w, o, soft, ride = 0) { boatAt(w, o, soft); o.pos.y = mix(o.yCam, o.pos.y, ride); return o; }
 const toWorld = (S, x, y, z, out = V3()) => out.set(x, y, z).applyMatrix4(S.m);
 
 // ---------- the escort group and the threat ----------
@@ -336,8 +308,9 @@ const terrain = (() => {
 const TRAIL_N = 44, TRAIL_DT = 0.45;
 const beamTex = new THREE.DataTexture(new Float32Array(128), 128, 1, THREE.RedFormat, THREE.FloatType); beamTex.needsUpdate = true;
 const waterU = {
+  uHull: { value: new THREE.Vector4(0, 0, 1, 0) },
   ...shared, uCam: { value: V3() }, uFogD: { value: FOG_D }, uFog: { value: FOG },
-  uBoatInv: { value: new THREE.Matrix4() }, uBoatV: { value: 0 }, uBeam: { value: beamTex },
+  uBoatInv: { value: new THREE.Matrix4() }, uBoatV: { value: 0 }, uTrailWet: { value: new Float32Array(TRAIL_N) }, uBeam: { value: beamTex },
   uTrail: { value: Array.from({ length: TRAIL_N }, () => new THREE.Vector4()) },
   uShips: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) }, uShipD: { value: Array.from({ length: 3 }, () => new THREE.Vector2()) },
   uSplash: { value: new THREE.Vector4(0, 0, -1, 0) },
@@ -358,7 +331,7 @@ const water = (() => {
         gl_Position = projectionMatrix*viewMatrix*vec4(vWP, 1.0);
       }`,
     fragmentShader: `uniform float uTime; uniform vec3 uCam; uniform float uFogD; uniform vec3 uFog; uniform mat4 uBoatInv; uniform float uBoatV; uniform sampler2D uBeam;
-      uniform vec4 uTrail[${TRAIL_N}]; uniform vec4 uShips[3]; uniform vec2 uShipD[3]; uniform vec4 uSplash;
+      uniform vec4 uTrail[${TRAIL_N}]; uniform float uTrailWet[${TRAIL_N}]; uniform vec4 uShips[3]; uniform vec2 uShipD[3]; uniform vec4 uSplash;
       varying vec3 vWP; varying vec2 vP0; varying float vDist;
       ${NOISE}
       ${SKY_GLSL}
@@ -402,16 +375,17 @@ const water = (() => {
           float ur = dot(ap, ab)/L2, u = clamp(ur, 0.0, 1.0); vec2 q = a.xy + ab*u; float dist = length(vWP.xz - q);
           float inside = step(-0.02, ur)*step(ur, 1.02);
           float age = mix(a.z, b.z, u), spd = mix(a.w, b.w, u);
+          float wetT = mix(uTrailWet[i], uTrailWet[i + 1], u);
           float width = 1.1 + 0.35*age + 0.02*spd*age;
-          wk = max(wk, exp(-sq(dist/width))*exp(-age/(3.0 + 0.22*spd))*clamp(spd/16.0, 0.12, 1.0));
+          wk = max(wk, exp(-sq(dist/width))*exp(-age/(3.0 + 0.22*spd))*clamp(spd/16.0, 0.12, 1.0)*wetT);
           float arm = 1.4 + age*spd*0.33;
-          wakeArm = max(wakeArm, inside*exp(-sq((dist - arm)/(0.6 + 0.15*age)))*exp(-age/4.0)*clamp((spd - 4.0)/10.0, 0.0, 1.0));
+          wakeArm = max(wakeArm, inside*exp(-sq((dist - arm)/(0.6 + 0.15*age)))*exp(-age/4.0)*clamp((spd - 4.0)/10.0, 0.0, 1.0)*wetT);
         }
         // foam hugging the hull, a little wider at speed, streaking aft
         float along = smoothstep(-6.2, -4.5, lp.x)*smoothstep(6.3, 4.8, lp.x);
-        float hull = exp(-sq(max(edge, 0.0)/(0.28 + 0.025*uBoatV)))*(0.4 + 0.5*clamp(uBoatV/15.0, 0.0, 1.0))*along;
+        float hull = exp(-sq(max(edge, 0.0)/(0.28 + 0.025*uBoatV)))*(0.4 + 0.5*clamp(uBoatV/15.0, 0.0, 1.0))*along*smoothstep(-0.6, -0.2, lp.y);
         float streak = 0.5 + 0.5*snoise(vec3(lp.x*0.25, abs(lp.z)*3.0, uTime*0.4));
-        float bowSpray = exp(-sq(max(edge, 0.0)/(0.35 + 0.05*uBoatV)))*clamp((uBoatV - 6.0)/12.0, 0.0, 1.0)*smoothstep(-1.0, 2.0, lp.x)*smoothstep(6.3, 4.5, lp.x)*streak;
+        float bowSpray = exp(-sq(max(edge, 0.0)/(0.35 + 0.05*uBoatV)))*clamp((uBoatV - 6.0)/12.0, 0.0, 1.0)*smoothstep(-1.0, 2.0, lp.x)*smoothstep(6.3, 4.5, lp.x)*streak*smoothstep(-0.6, -0.2, lp.y);
         float sw = 0.0;
         for (int i = 0; i < 3; i++) {
           vec2 d = uShipD[i], rel = vWP.xz - uShips[i].xy; float L = uShips[i].z, Bm = uShips[i].w;
@@ -488,17 +462,17 @@ function emitSpray(w) {
     const birth = Math.floor((w - p.ph * p.life) / p.life) * p.life + p.ph * p.life, age = w - birth;
     if (birth < 0) continue;
     boatAt(birth, _sb);
-    const v = _sb.v, slam = clamp(-_sb.bowV / 2.5, 0, 1.4), s = p.s;
+    const v = _sb.v, slam = clamp(_sb.hit * 0.8, 0, 1.4), s = p.s;
     let amt, life = p.life;
     if (p.kind === 'bow') {
-      amt = sstep(9, 20, v) * 0.8 + slam * mix(0.25, 0.8, sstep(6, 16, v));
+      amt = sstep(9, 20, v) * 0.8 * _sb.wet + slam * mix(0.25, 0.8, sstep(6, 16, v));
       if (amt < 0.02 || s[4] > amt) continue;
       const side = s[0] < 0.5 ? -1 : 1, lx = mix(0.8, 3.8, s[1]);
       toWorld(_sb, lx, mix(-0.05, 0.25, s[2]), side * 1.78 * Math.sqrt(1 - (lx / 6.3) ** 2), _p);
       const out = mix(1.2, 3.5, s[2]) + 0.16 * v, up = mix(0.6, 2.2, s[3]) + 0.09 * v + slam * 1.6;
       _d.copy(_sb.Rh).multiplyScalar(side * out).addScaledVector(_sb.Fh, v * 0.55 + (s[1] - 0.5) * 2).setY(up);
     } else {
-      amt = sstep(11, 21, v);
+      amt = sstep(11, 21, v) * _sb.prop;
       if (amt < 0.02 || s[4] > amt) continue;
       toWorld(_sb, -6.35, -0.05, [-0.74, 0, 0.74][Math.floor(s[0] * 3)], _p);
       _d.copy(_sb.Fh).multiplyScalar(v * mix(0.35, 0.75, s[1])).addScaledVector(_sb.Rh, (s[2] - 0.5) * 3).setY(mix(3.0, 7.5, s[3]) * (0.3 + 0.7 * sstep(11, 21, v)));
@@ -512,6 +486,25 @@ function emitSpray(w) {
     const size = (p.kind === 'bow' ? 0.06 : 0.08) + age * (p.kind === 'bow' ? 0.22 + 0.025 * v : 0.55);
     const lit = 0.8 + 0.25 * s[2];
     sprayL.push(x, y, z, size, 0.86 * lit, 0.9 * lit, 0.93 * lit, a);
+  }
+}
+
+// a landing throws a sheet of water out from both sides of the hull
+const SHEET = (() => { const r = rng(57); return Array.from({ length: 1100 }, () => [r(), r(), r(), r(), r()]); })();
+function emitLandings(w) {
+  for (const hit of BOAT.landings) {
+    const age = w - hit.t; if (age <= 0 || age > 1.7) continue;
+    boatAt(hit.t, _sb);
+    const k = clamp(hit.k / 2, 0.2, 1.3), v = _sb.v, drag = 1.4, tr = (1 - Math.exp(-drag * age)) / drag;
+    for (const s of SHEET) {
+      if (s[4] > k) continue;
+      const side = s[0] < 0.5 ? -1 : 1, lx = mix(-3.5, 3.8, s[1]);
+      toWorld(_sb, lx, -0.1, side * 1.75, _p);
+      _d.copy(_sb.Rh).multiplyScalar(side * mix(2, 9, s[2]) * (0.5 + 0.5 * k)).addScaledVector(_sb.Fh, v * 0.5).setY(mix(1.5, 7, s[3]) * (0.4 + 0.6 * k));
+      const x = _p.x + _d.x * tr, z = _p.z + _d.z * tr, y = _p.y + _d.y * tr - 0.4 * G * age * age * (0.8 + 0.4 * s[0]);
+      if (y < seaH(x, z, w) - 0.1) continue;
+      sprayL.push(x, y, z, 0.05 + age * (0.25 + 0.3 * s[0]), 0.86, 0.9, 0.93, 0.17 * Math.min(1, k) * Math.pow(1 - age / 1.7, 1.5) * sstep(0, 0.05, age));
+    }
   }
 }
 
@@ -867,22 +860,22 @@ const SHOTS = [
   } },
   { t: 13, f(t) { // the tour
     const [cx, cy, cz, lx, ly, lz, fov] = keyed(TOUR, t);
-    boatAt(t, Bc, 0.35);
+    camBoat(t, Bc, 0.35, 0.5);
     camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, cx).addScaledVector(Bc.Rh, cz).add(_v.set(0, cy, 0));
     camera.lookAt(_d.copy(Bc.pos).addScaledVector(Bc.Fh, lx).addScaledVector(Bc.Rh, lz).add(_v.set(0, ly, 0)));
     camera.fov = fov; return [Bc.pos, 8.5];
   } },
   { t: 46, f(t) { // power up: the camera lets it go
-    boatAt(46, Bc, 0.35);
+    camBoat(46, Bc, 0.35, 0.5);
     const [cx, cy, cz] = keyed(TOUR, 46), drift = 7 * (t - 46) - 1.2 * (t - 46) ** 2 * 0.5;
     camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, cx + Math.max(drift, 0)).addScaledVector(Bc.Rh, cz).add(_v.set(0, cy, 0));
-    boatAt(t, Bc);
+    camBoat(t, Bc, 1, 0.2);
     camera.lookAt(_d.copy(Bc.pos).add(V3(0, 1.1, 0)));
     camera.fov = mix(40, 30, sstep(46, 49.5, t)); return [Bc.pos, 9];
   } },
   { t: 49.4, f(t) { // alongside at speed, from a chase helicopter
-    boatAt(t, Bc, 0.2); const u = (t - 49.4) / 4.2;
-    camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, mix(8, 2, u)).addScaledVector(Bc.Rh, -24).add(_v.set(0, mix(5.5, 7.5, u), 0)).add(shake(t, 0.12));
+    camBoat(t, Bc, 0.2); const u = (t - 49.4) / 4.2;
+    camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, mix(8, 2, u)).addScaledVector(Bc.Rh, -24).add(_v.set(0, mix(5.5, 7.5, u), 0)).add(shake(t, 0.05 + 0.09 * Math.min(Bc.hit, 2)));
     camera.lookAt(_d.copy(Bc.pos).addScaledVector(Bc.Fh, 1.5).add(V3(0, 0.8, 0)));
     camera.fov = 30; return [Bc.pos, 9];
   } },
@@ -917,7 +910,7 @@ const SHOTS = [
   } },
   { t: 68.6, f(t) { // on to the escorts: low behind the boat, rising to the wide
     const u = ease((t - 68.6) / 9);
-    boatAt(t, Bc, 0.3);
+    camBoat(t, Bc, 0.3);
     camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, mix(-16, -60, u)).addScaledVector(Bc.Rh, mix(5, 30, u)).add(_v.set(0, mix(2.2, 70, u), 0));
     camera.lookAt(_d.copy(Bc.pos).addScaledVector(Bc.Fh, mix(10, 300, u)).add(V3(0, mix(1, -10, u), 0)));
     camera.fov = mix(38, 34, u); return [Bc.pos, 10];
@@ -958,7 +951,7 @@ function overlays(t, w) {
   } else { $('card').style.opacity = '0'; $('leader').style.opacity = '0'; }
   // sprint telemetry
   $('tele').style.opacity = String(sstep(47.2, 48, t) * (1 - sstep(53.2, 53.7, t)));
-  $('kn').textContent = String(Math.round(B.v * 1.944));
+  $('kn').textContent = String(Math.round(B.vShown * 1.944));
   // engagement
   const hud = sstep(T_DET - 0.1, T_DET + 0.4, t) * (1 - sstep(68.2, 69, t)), eo = t >= 57.2 && t < 60.3;
   $('steps').style.opacity = String(hud); $('scope').style.opacity = String(hud * (eo ? 0 : 1));
@@ -1025,7 +1018,9 @@ function render(t, draw = true) {
     const a = i * TRAIL_DT, tw = w - a, o = waterU.uTrail.value[i];
     if (tw < 0) { o.set(0, 0, -1, 0); continue; }
     boatAt(tw, _sb); o.set(_sb.pos.x - _sb.Fh.x * 5.6, _sb.pos.z - _sb.Fh.z * 5.6, a, _sb.v);
+    waterU.uTrailWet.value[i] = _sb.wet;
   }
+  waterU.uHull.value.set(B.pos.x, B.pos.z, B.Fh.x, B.Fh.z);
   waterU.uBoatInv.value.copy(B.m).invert(); waterU.uBoatV.value = B.v;
   const firstSplash = Math.min(...DEBRIS.map(d => d.splash));
   waterU.uSplash.value.set(I_PT.x, I_PT.z, w - T_I - firstSplash, 0);
@@ -1044,7 +1039,7 @@ function render(t, draw = true) {
   waterU.uCam.value.set(Math.round(camera.position.x * 2) / 2, 0, Math.round(camera.position.z * 2) / 2);
   water.position.set(0, 0, 0);
 
-  emitSpray(w); emitFx(w);
+  emitSpray(w); emitLandings(w); emitFx(w);
   sprayL.flush(false); smokeL.flush(true); fireL.flush(false);
   overlays(t, w);
   if (draw && !OVERLAY) st.render(0, t);
@@ -1057,7 +1052,7 @@ if (OVERLAY) { canvas.style.visibility = 'hidden'; document.documentElement.styl
 // the choreography for Blender (video/x12/bake.js): pose without drawing, then read the state back
 window.__bake = {
   pose: t => render(t, false), B, BOATG, LAUNCH, camera, drone, missile, DEBRIS, SHIPS, MSL, I_PT, DIR_IN, SIDE3, WIND, WAVES, SUN, BOAT, DW, NP, waterU,
-  T: { DUR, T_DET, T_TRK, T_ID, T_L, T_I, VD, T_PASS }, TRAIL_N, TRAIL_DT, SHOTS, CHAPTERS, TER, terrainH, fjordC, fjordW, JUNCTION,
+  T: { DUR, T_DET, T_TRK, T_ID, T_L, T_I, VD, T_PASS }, boatAt, SMITH, TRAIL_N, TRAIL_DT, SHOTS, CHAPTERS, TER, terrainH, fjordC, fjordW, JUNCTION,
   async exportBoat() {
     const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
     const model = BOATG.model, keep = model.parent; keep.remove(model);
