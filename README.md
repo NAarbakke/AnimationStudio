@@ -42,12 +42,16 @@ site/                the website (Vite root): everything here ends up in dist/
                      committed, so a fresh checkout runs without the CAD venv or Blender
   public/videos/     the maths page's films, put there by `npm run insert` (git-ignored)
 blender/               one folder per film; run.js and kit.py are shared
-  burevestnik/burevestnik.py      missile exterior, launch site and rocks for the ConOps film, source of site/public/models/burevestnik.glb
+  burevestnik/burevestnik.py      missile exterior, launch site and rocks for the ConOps film, source of site/public/models/burevestnik.glb and of
+                                  burevestnik/out/burevestnik-cruise.glb (the flying missile, for AeroSim)
   razorbill/razorbill.py          SolidWorks GLB → flat, named-part GLB for the drone film (site/public/models/razorbill.glb)
   razorbill/vegetation.py         trees and maize for the drone film, source of site/public/models/vegetation.glb
   razorbill/razorbill_teaser.py   the Razorbill launch teaser, rendered in Cycles
   razorbill/skyfall_field.py      the Operation SKYFALL field scene, rendered in Cycles
   x12/x12_film.py                 the X-12 Autonomous film, rendered in Cycles
+  film_kit.py                     what the next two share: node helpers, smoke volumes, render loop
+  launch/launch_film.py           the rocket launch page as a film, rendered in Cycles
+  burevestnik/conops_film.py      the Burevestnik ConOps film, rendered in Cycles
   kit.py             mesh builder, AO bake and GLB export shared by burevestnik.py and vegetation.py
   run.js             runs a script from this folder in headless Blender (5.1 or newer): npm run blender -- <film>/<script>.py
 cad/
@@ -149,6 +153,8 @@ that everything runs offline. The fonts (IBM Plex Mono, Saira Condensed) are in 
 | `video:drone` | Operation SKYFALL film → `video/out/operation-skyfall.mp4` (39 s, 1080p, 30 fps) |
 | `video:skyfall` | Operation SKYFALL programme film (design, assembly, field tests, with a timeline) → `video/out/operation-skyfall-programme.mp4` (77 s) |
 | `video:skyfall:field` | Phase 3 of that film rendered in Blender, with the ManimGX signal plot → `video/out/skyfall-work/field-blender.mp4` (hours) |
+| `video:launch:blender`, `video:launch:finish` | The launch page (142 s) in Cycles, then HUD and encode → `video/out/rocket-launch.mp4` |
+| `video:conops:bake`, `video:conops:blender`, `video:conops:finish` | The ConOps film (180 s) in Cycles, then HUD and encode → `video/out/burevestnik-conops-cycles.mp4` |
 | `video:web -- [files] [--crf n]` | Streaming copies of finished videos → `video/out/web/` (see below) |
 
 ## Common tasks
@@ -242,6 +248,10 @@ The exterior, launch site and rocks come from `blender/burevestnik/burevestnik.p
 Cycles. Run `npm run blender -- burevestnik/burevestnik.py` after changing it. The shell keeps the film's outer dimensions and its colour comes from
 the materials in `site/src/conops/main.js`; the vertices only carry AO, seams and weathering. The launcher, shelter, containers and
 other site furniture are invented scene dressing. The cutaway internals are still built in `main.js`.
+The skin has the belly intake cut into the fairing shoulder, with its duct, and a recessed tail base. A `nozzle` node is
+exported too (the film still draws its own). The same run writes `blender/burevestnik/out/burevestnik-cruise.glb`: the missile as
+it flies (wings and tails deployed, no boosters), a lighter hull without rivets, the red paint baked into the vertex colours and AO
+baked over the whole assembly. AeroSim's terrain-flight pages use it (`scripts/bake_burevestnik_model.py` there).
 
 ```bash
 npm run video:conops:review   # sample the timeline, check cutaway label placement
@@ -353,3 +363,12 @@ npm run video:skyfall          # then uses it (pass --three for the browser film
   tuning pass (cheaper earth/cloud noise) before it ships.
 - Solid-motor physics omits erosive burning, throat erosion and the ignition transient. The footnote on
   the page says so.
+
+## Rendering the Cycles films on a GPU server
+
+The launch, ConOps and Skyfall films take days on the laptop. `bash video/render-pack.sh launch|conops|skyfall` packs what a
+render needs into `video/out/<film>-render.tgz` (run the film's bake and asset scripts first). On the server, unpack it and run the
+command it printed: `video/render-server.sh` fetches Blender and starts one process per GPU. Frames already rendered are skipped, so
+it can be stopped, restarted or split over machines with `LAUNCH_FRAMES=0-999`, `CONOPS_FRAMES=...`, `FIELD_FRAMES=...`. Copy the
+frames back into the same folder here and run the film's finish script. Sky and ground scans are CC0 (Poly Haven); the Earth maps are
+CC BY 4.0, credit "Solar System Scope".

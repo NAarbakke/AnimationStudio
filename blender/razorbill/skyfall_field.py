@@ -8,12 +8,16 @@ and the rest follows the film's shaders, ported to nodes (ground, sky, fog) and 
 the plants fading round the rod). The bake is in three.js's frame, Y up; Blender's is Z up: (x, y, z) -> (x, -z, y).
 
 Environment:
-    FIELD_ENGINE    eevee (default) or cycles
-    FIELD_SAMPLES   samples per pixel (default 8 for eevee: ~25 s a frame on a Quadro P520; 48 for cycles, denoised)
+    FIELD_ENGINE    cycles (default: the photographed sky, scanned soil, motion blur and depth of field) or eevee (quick looks)
+    FIELD_SAMPLES   samples per pixel (default 128 for cycles, adaptive and denoised; 8 for eevee)
+    FIELD_DEVICE    auto (default: OptiX, CUDA, HIP, oneAPI, Metal, else CPU) or one of those names
     FIELD_SIZE      WxH (default 1920x1080)
     FIELD_FRAMES    "all" (default), "even", "N-M", or a list ("0,300,620")
     FIELD_OUT       output folder (default video/out/skyfall-work/blender/frames)
-Frames already on disk are skipped, so a stopped render resumes. Delete the folder after changing the look.
+    FIELD_EXPOSURE  view exposure (default 0.0 with the photographed sky, 0.35 with the film's painted one)
+Frames already on disk are skipped and a frame being rendered is claimed with a .lock file, so a stopped render resumes and
+several processes (one per GPU, see video/skyfall/field/render-server.sh) can share one folder. Delete it after changing the look.
+The sky and soil come from Poly Haven (node video/skyfall/field/assets.js); without them the film's painted sky is used.
 """
 from __future__ import annotations
 
@@ -25,13 +29,18 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 BAKE = ROOT / "video" / "out" / "skyfall-work" / "blender"
 OUT = ROOT / os.environ.get("FIELD_OUT", BAKE / "frames")  # relative to the repo
-ENGINE = os.environ.get("FIELD_ENGINE", "eevee").lower()
-SAMPLES = int(os.environ.get("FIELD_SAMPLES", "8" if ENGINE == "eevee" else "48"))
+ENGINE = os.environ.get("FIELD_ENGINE", "cycles").lower()
+SAMPLES = int(os.environ.get("FIELD_SAMPLES", "8" if ENGINE == "eevee" else "128"))
+ASSETS = ROOT / "video" / "out" / "skyfall-work" / "assets"
+HDRI = ASSETS / "kloofendal_38d_partly_cloudy_puresky_8k.hdr"
+SOIL = {m: ASSETS / f"brown_mud_dry_{m}_4k.jpg" for m in ("diffuse", "nor_gl", "rough")}
+REAL = ENGINE == "cycles" and HDRI.exists() and all(p.exists() for p in SOIL.values())
+CUTS = (132, 618, 644)  # the film's shot changes (site/src/drone/main.js SHOTS at 4.4, 20.6 and 21.45 s); 558 is one continuous move
 WIDE, HIGH = (int(v) for v in os.environ.get("FIELD_SIZE", "1920x1080").split("x"))
 
 S = json.loads((BAKE / "scene.json").read_text())
@@ -284,12 +293,81 @@ def ground_material(ctl):
     # scuffed soil where the rod went in
     scuff = g.one_minus(g.ss(0.02, g.add(0.07, g.mul(0.03, g.noise(g.mul(px, 60.0), g.mul(py, 60.0), 1.0))), r))
     col = g.cscale(col, g.sub(1.0, g.mul(g.mul(0.45, ctl["grow"]), scuff)))
-    output(g, fogged(g, principled(g, col, rough=0.97)))
+    if not REAL:
+        output(g, fogged(g, principled(g, col, rough=0.97)))
+        return mt
+    # close up, the scanned soil carries the detail: its colour relative to its own mean (so the film's palette and rows
+    # stay), its normals and roughness; two scales, turned against each other, so the 1.3 m tile never repeats in a shot.
+    # It fades out by the pixel footprint, where the painted field takes over.
+    near = g.one_minus(g.ss(0.004, 0.02, fw))
+    imgs = {m: bpy.data.images.load(str(p), check_existing=True) for m, p in SOIL.items()}
+    for m in ("nor_gl", "rough"):
+        imgs[m].colorspace_settings.name = "Non-Color"
+    mean = np.empty(4 * 64 * 64, np.float32)
+    probe = imgs["diffuse"].copy()
+    probe.scale(64, 64)
+    probe.pixels.foreach_get(mean)
+    bpy.data.images.remove(probe)
+    mean = mean.reshape(-1, 4)[:, :3].mean(0)
+    samples = []
+    for scale, ang in ((1 / 1.3, 0.0), (1 / 3.1, 0.9)):
+        c, s_ = math.cos(ang) * scale, math.sin(ang) * scale
+        uv = g.vec(g.sub(g.mul(px, c), g.mul(py, s_)), g.add(g.mul(px, s_), g.mul(py, c)), 0.0)
+        samples.append({m: g.node("ShaderNodeTexImage", image=imgs[m]) for m in imgs})
+        for nd in samples[-1].values():
+            g.put(nd.inputs["Vector"], uv)
+    blend = g.ss(-0.3, 0.3, g.noise(g.mul(px, 0.37), g.mul(py, 0.37), 3.0))
+    tex = g.cmix(samples[0]["diffuse"].outputs["Color"], samples[1]["diffuse"].outputs["Color"], blend)
+    detail = g.vmath("DIVIDE", tex, tuple(float(v) for v in mean))
+    col = g.cmix(col, g.vmath("MULTIPLY", col, detail), g.mul(near, g.one_minus(g.mul(cov, 0.7))))
+    nrm = g.cmix(samples[0]["nor_gl"].outputs["Color"], samples[1]["nor_gl"].outputs["Color"], blend)
+    nm = g.node("ShaderNodeNormalMap")
+    g.put(nm.inputs["Color"], nrm)
+    g.put(nm.inputs["Strength"], g.mul(near, 1.2))
+    rough = g.mix(0.97, g.mix(samples[0]["rough"].outputs["Color"], samples[1]["rough"].outputs["Color"], blend), near)
+    output(g, fogged(g, principled(g, col, rough=rough, Normal=nm.outputs["Normal"])))
     return mt
 
 
-# ---------------------------------------------------------------- sky: the film's skyColor(), as the world
+# ---------------------------------------------------------------- sky
+def photographed_world(sun_b):
+    """The Poly Haven sky (sun and clouds, no ground), turned so its sun stands at the film's sun azimuth; its own
+    elevation (38 deg against the film's 30) is kept, since moving it would move the clouds' lighting with it. The fog
+    takes the colour of the photographed horizon, so the far fields fade into the sky that is actually there."""
+    global FOG_RGB
+    hdr = bpy.data.images.load(str(HDRI), check_existing=True)
+    probe = hdr.copy()
+    probe.scale(512, 256)
+    px = np.empty(512 * 256 * 4, np.float32)
+    probe.pixels.foreach_get(px)
+    px = px.reshape(256, 512, 4)[..., :3]
+    bpy.data.images.remove(probe)
+    lum = px @ np.array([0.2126, 0.7152, 0.0722])
+    vj, ui = np.unravel_index(np.argmax(lum), lum.shape)
+    hdr_az, hdr_el = (0.5 - (ui + 0.5) / 512) * 2 * math.pi, ((vj + 0.5) / 256 - 0.5) * math.pi
+    target_az = math.atan2(sun_b[1], sun_b[0])
+    FOG_RGB = [float(c) for c in px[int(256 * 0.505):int(256 * 0.53)].reshape(-1, 3).mean(0)]
+    print(f"sky: sun at {math.degrees(hdr_el):.1f} deg (film {math.degrees(math.asin(sun_b[2])):.1f}), turned "
+          f"{math.degrees(hdr_az - target_az):.0f} deg; horizon {np.round(FOG_RGB, 3)}", flush=True)
+    w = bpy.data.worlds.new("sky")
+    w.use_nodes = True
+    w.node_tree.nodes.clear()
+    g = Nodes(w.node_tree)
+    mp = g.node("ShaderNodeMapping")
+    mp.inputs["Rotation"].default_value = (0, 0, hdr_az - target_az)
+    g.l.new(g.node("ShaderNodeTexCoord").outputs["Generated"], mp.inputs["Vector"])
+    env = g.node("ShaderNodeTexEnvironment", image=hdr, interpolation="Cubic")
+    g.l.new(mp.outputs[0], env.inputs[0])
+    bg = g.node("ShaderNodeBackground")
+    g.l.new(env.outputs[0], bg.inputs["Color"])
+    g.l.new(bg.outputs[0], g.node("ShaderNodeOutputWorld").inputs["Surface"])
+    w.cycles.sampling_method = "MANUAL"
+    w.cycles.sample_map_resolution = 4096
+    return w
+
+
 def world(sun_b):
+    """the film's skyColor(), as the world"""
     w = bpy.data.worlds.new("sky")
     w.use_nodes = True
     w.node_tree.nodes.clear()
@@ -535,13 +613,146 @@ class Plants:
             c["me"].update()
 
 
+def pick_device(scene):
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    want = os.environ.get("FIELD_DEVICE", "auto").upper()
+    for dt in (["OPTIX", "CUDA", "HIP", "ONEAPI", "METAL"] if want == "AUTO" else ([] if want == "CPU" else [want])):
+        try:
+            prefs.compute_device_type = dt
+        except TypeError:
+            continue
+        (prefs.refresh_devices if hasattr(prefs, "refresh_devices") else prefs.get_devices)()
+        devs = [d for d in prefs.devices if d.type == dt]
+        if devs:
+            for d in prefs.devices:
+                d.use = d.type == dt
+            scene.cycles.device = "GPU"
+            return f"{dt}: {', '.join(d.name for d in devs)}"
+    scene.cycles.device = "CPU"
+    return "CPU"
+
+
+def bake_keys(idb, path, values, frames, interp=1):
+    """Key `path` on `idb` at every frame in one go: values (n, k); interp 0 constant, 1 linear."""
+    from bpy_extras import anim_utils
+    values = np.asarray(values, float).reshape(len(frames), -1)
+    for i in range(values.shape[1]):
+        idb.keyframe_insert(path, index=i if values.shape[1] > 1 else -1, frame=float(frames[0]))
+    cb = anim_utils.action_get_channelbag_for_slot(idb.animation_data.action, idb.animation_data.action_slot)
+    for i in range(values.shape[1]):
+        fc = cb.fcurves.find(path, index=i if values.shape[1] > 1 else 0)
+        kp = fc.keyframe_points
+        kp.clear()
+        kp.add(len(frames))
+        co = np.empty(2 * len(frames))
+        co[0::2], co[1::2] = frames, values[:, i]
+        kp.foreach_set("co", co)
+        kp.foreach_set("interpolation", np.full(len(frames), interp, dtype=np.int32))
+        fc.update()
+
+
+def key_matrices(ob, ms, cuts=()):
+    """Every frame's matrix as location/rotation/scale keys, so Cycles can blur the motion between frames. Before a cut
+    the shutter (open on the frame, for half of it) must not reach into the next shot: a half-frame key there carries the
+    last frame's motion on instead."""
+    loc, quat, scl = [], [], []
+    for m in ms:
+        l_, q_, s_ = m.decompose()
+        if quat and q_.dot(Quaternion(quat[-1])) < 0:
+            q_.negate()
+        loc.append(tuple(l_)), quat.append(tuple(q_)), scl.append(tuple(s_))
+    fr = np.arange(len(ms), dtype=float)
+    loc, quat, scl = np.array(loc), np.array(quat), np.array(scl)
+    extra = [c for c in cuts if 2 <= c < len(ms)]
+    if extra:
+        ef = np.array([c - 0.5 for c in extra])
+        el = np.array([loc[c - 1] + 0.5 * (loc[c - 1] - loc[c - 2]) for c in extra])
+        eq = np.array([quat[c - 1] + 0.5 * (quat[c - 1] - quat[c - 2]) for c in extra])
+        eq /= np.linalg.norm(eq, axis=1, keepdims=True)
+        es = np.array([scl[c - 1] for c in extra])
+        order = np.argsort(np.concatenate([fr, ef]), kind="stable")
+        fr, loc, quat, scl = (np.concatenate([a, b])[order] for a, b in ((fr, ef), (loc, el), (quat, eq), (scl, es)))
+    ob.rotation_mode = "QUATERNION"
+    bake_keys(ob, "location", loc, fr)
+    bake_keys(ob, "rotation_quaternion", quat, fr)
+    bake_keys(ob, "scale", scl, fr)
+    return fr
+
+
+def focus_plan(ctl):
+    """Where the lens focuses, frame by frame: on whichever of the drone's hub and the rod (its nearest point to the line of
+    sight) lies closest to the middle of the picture, else on the ground straight ahead; smoothed within each shot like a
+    focus puller would. The aperture closes as the subject comes near, as a macro lens would be stopped down."""
+    names = S["meshes"]
+    hub_i, rod_i = names.index("hub"), names.index("rod_shaft")
+    def ends(ob):
+        bb = np.array([tuple(v) for v in ob.bound_box])
+        lo, hi = bb.min(0), bb.max(0)
+        ax = int(np.argmax(hi - lo))
+        c = (lo + hi) / 2
+        a, b = c.copy(), c.copy()
+        a[ax], b[ax] = lo[ax], hi[ax]
+        return Vector(a), Vector(b), Vector(c)
+    rod_a, rod_b, _ = ends(ctl["moving"][rod_i])
+    _, _, hub_c = ends(ctl["moving"][hub_i])
+    n = S["frames"]
+    dist = np.zeros(n)
+    for f in range(n):
+        row = np.asarray(FRAMES[f], dtype=np.float64)
+        cm = mat(row[0:16], camera=True)
+        cp, fwd = cm.translation, -(cm.to_3x3() @ Vector((0, 0, 1)))
+        best = (math.radians(22), None)
+        hm = mat(row[18 + 16 * hub_i:34 + 16 * hub_i])
+        rm = mat(row[18 + 16 * rod_i:34 + 16 * rod_i])
+        a, b = rm @ rod_a, rm @ rod_b
+        # the point of the rod nearest the line of sight
+        ab = b - a
+        t = np.clip((cp + fwd * max((a - cp).dot(fwd), 0) - a).dot(ab) / max(ab.length_squared, 1e-9), 0, 1)
+        for p in (hm @ hub_c, a + ab * float(t)):
+            v = p - cp
+            depth = v.dot(fwd)
+            if depth > 0.05:
+                ang = v.angle(fwd)
+                if ang < best[0]:
+                    best = (ang, depth)
+        if best[1] is None:  # nothing near the middle: the ground along the line of sight, or far
+            best = (0, cp.z / -fwd.z if fwd.z < -0.02 else 60.0)
+        dist[f] = min(max(best[1], 0.08), 300.0)
+    bounds = [0, *CUTS, n]
+    for s0, s1 in zip(bounds[:-1], bounds[1:]):  # a running median within the shot, then a short ease
+        seg = dist[s0:s1].copy()
+        med = np.array([np.median(seg[max(0, i - 7):i + 8]) for i in range(len(seg))])
+        k = np.ones(5) / 5
+        dist[s0:s1] = np.convolve(np.pad(med, 2, mode="edge"), k, mode="valid")
+    fstop = np.where(dist < 0.5, 11.0, 8.0)
+    return dist, fstop
+
+
+def key_motion(scene, ctl):
+    """Cycles: the camera, its lens and focus, and every moving part of the drone and rod keyed on all frames (pose()
+    still places the larvae, clods, dust and plants each frame; they are slow or small enough not to need blur)."""
+    n = S["frames"]
+    cam = ctl["camera"]
+    fr = key_matrices(cam, [mat(FRAMES[f, 0:16], camera=True) for f in range(n)], CUTS)
+    held = np.floor(fr).astype(int)  # values on the half-frame keys before a cut are the last frame's
+    fov = np.asarray(FRAMES[:, 16], dtype=np.float64)
+    bake_keys(cam.data, "lens", (cam.data.sensor_height / 2 / np.tan(np.radians(fov) / 2))[held], fr)
+    dist, fstop = focus_plan(ctl)
+    bake_keys(cam.data, "dof.focus_distance", dist[held], fr)
+    bake_keys(cam.data, "dof.aperture_fstop", fstop[held], fr)
+    for k, ob in enumerate(ctl["moving"]):
+        key_matrices(ob, [mat(FRAMES[f, 18 + 16 * k:34 + 16 * k]) for f in range(n)], CUTS)
+    ctl["keyed"] = True
+    print(f"keyed {len(ctl['moving'])} parts and the camera on {n} frames; focus {dist.min():.2f}-{dist.max():.1f} m", flush=True)
+
+
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.frame_start, scene.frame_end = 0, S["frames"] - 1
     sun_b = to_b(S["sun"])
     sun_b = sun_b / np.linalg.norm(sun_b)
-    scene.world = world(sun_b)
+    scene.world = photographed_world(sun_b) if REAL else world(sun_b)
 
     # the drone and its rod, as the GLB has them; posed every frame from the bake
     bpy.ops.import_scene.gltf(filepath=str(ROOT / "site" / "public" / "models" / "razorbill.glb"))
@@ -675,13 +886,15 @@ def build():
     sun_data.color = linear(0xffe7c4)
     sun_data.angle = math.radians(0.6)
     sun = bpy.data.objects.new("sun", sun_data)
-    scene.collection.objects.link(sun)
+    if not REAL:  # the photographed sky brings its own sun
+        scene.collection.objects.link(sun)
     sun.rotation_euler = Vector(sun_b.tolist()).to_track_quat("Z", "Y").to_euler()
 
     cam_data = bpy.data.cameras.new("camera")
     cam_data.sensor_fit = "VERTICAL"
     cam_data.sensor_height = 24
     cam_data.clip_end = 9000
+    cam_data.sensor_width = 24 * WIDE / HIGH
     camera = bpy.data.objects.new("camera", cam_data)
     scene.collection.objects.link(camera)
     scene.camera = camera
@@ -697,21 +910,36 @@ def build():
     scene.view_settings.view_transform = view[0]
     if len(view) > 1:
         scene.view_settings.look = view[1]
-    scene.view_settings.exposure = float(os.environ.get("FIELD_EXPOSURE", "0.35"))
+    scene.view_settings.exposure = float(os.environ.get("FIELD_EXPOSURE", "0.0" if REAL else "0.35"))
     if ENGINE == "cycles":
         render.engine = "CYCLES"
-        scene.cycles.device = "CPU"
+        ctl["device"] = pick_device(scene)
         scene.cycles.samples = SAMPLES
         scene.cycles.use_adaptive_sampling = True
-        scene.cycles.adaptive_threshold = 0.03
+        scene.cycles.adaptive_threshold = 0.015
         scene.cycles.use_denoising = True
         scene.cycles.denoiser = "OPENIMAGEDENOISE"
-        scene.cycles.max_bounces = 6
-        scene.cycles.diffuse_bounces = 2
-        scene.cycles.glossy_bounces = 2
-        scene.cycles.transparent_max_bounces = 16
-        scene.cycles.sample_clamp_indirect = 6
+        try:
+            scene.cycles.denoising_use_gpu = True
+        except AttributeError:
+            pass
+        scene.cycles.max_bounces = 8
+        scene.cycles.diffuse_bounces = 3
+        scene.cycles.glossy_bounces = 3
+        scene.cycles.transmission_bounces = 6
+        scene.cycles.transparent_max_bounces = 24
+        scene.cycles.sample_clamp_indirect = 10
         render.use_persistent_data = True
+        # the fog is an emission mixed into every surface: a look, not a light (else every crop leaf joins the light tree)
+        for m in bpy.data.materials:
+            m.cycles.emission_sampling = "NONE"
+        if REAL:
+            render.use_motion_blur = True
+            render.motion_blur_shutter = 0.3  # 1/100 s: crisp, like a drone-mounted cine camera, still smooth in the orbits
+            render.motion_blur_position = "START"
+            key_motion(scene, ctl)
+            camera.data.dof.use_dof = True
+            camera.data.dof.aperture_blades = 7
     else:
         render.engine = "BLENDER_EEVEE"
         scene.eevee.taa_render_samples = SAMPLES
@@ -724,14 +952,17 @@ def build():
 def pose(scene, ctl, f):
     row = np.asarray(FRAMES[f], dtype=np.float64)
     cam = ctl["camera"]
-    cam.matrix_world = mat(row[0:16], camera=True)
+    keyed = ctl.get("keyed", False)  # Cycles: the camera and the drone's parts run on their keys
     fov, near = row[16], row[17]
-    cam.data.lens = cam.data.sensor_height / 2 / math.tan(math.radians(fov) / 2)
+    if not keyed:
+        cam.matrix_world = mat(row[0:16], camera=True)
+        cam.data.lens = cam.data.sensor_height / 2 / math.tan(math.radians(fov) / 2)
     cam.data.clip_start = max(0.005, near)
     ctl["pix"].default_value = 2 * math.tan(math.radians(fov) / 2) / HIGH
     i = 18
     for ob in ctl["moving"]:
-        ob.matrix_world = mat(row[i:i + 16])
+        if not keyed:
+            ob.matrix_world = mat(row[i:i + 16])
         i += 16
     for ang in ctl["discs"]:
         ang.default_value = row[i]
@@ -789,16 +1020,29 @@ def main():
         return
     t0 = time.time()
     scene, ctl = build()
-    print(f"FIELD built in {time.time() - t0:.1f} s, {len(todo)} frames to render with {ENGINE}", flush=True)
-    started = time.time()
-    for done, f in enumerate(todo, 1):
-        t1 = time.time()
-        scene.frame_set(f)
-        pose(scene, ctl, f)
-        bpy.context.evaluated_depsgraph_get().update()
-        t2 = time.time()
-        scene.render.filepath = str(OUT / f"{f:04d}.png")
-        bpy.ops.render.render(write_still=True)
+    print(f"FIELD built in {time.time() - t0:.1f} s, {len(todo)} frames to render with {ENGINE} on {ctl.get('device', 'GPU (eevee)')}, "
+          f"{SAMPLES} spp at {WIDE}x{HIGH}, {'photographed sky, scanned soil, motion blur, depth of field' if REAL else 'the film look'}", flush=True)
+    started, done = time.time(), 0
+    for f in todo:
+        png, lock = OUT / f"{f:04d}.png", OUT / f"{f:04d}.lock"
+        if png.exists():
+            continue
+        try:  # another process may have it
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        except FileExistsError:
+            continue
+        try:
+            t1 = time.time()
+            scene.frame_set(f)
+            pose(scene, ctl, f)
+            bpy.context.evaluated_depsgraph_get().update()
+            t2 = time.time()
+            scene.render.filepath = str(OUT / f"{f:04d}.tmp.png")
+            bpy.ops.render.render(write_still=True)
+            os.replace(OUT / f"{f:04d}.tmp.png", png)  # a frame on disk is always a whole one
+        finally:
+            lock.unlink(missing_ok=True)
+        done += 1
         left = (time.time() - started) / done * (len(todo) - done) / 60
         print(f"FIELD frame {f}: {time.time() - t1:.1f} s (pose {t2 - t1:.1f} s), {done}/{len(todo)}, about {left:.0f} min left", flush=True)
 

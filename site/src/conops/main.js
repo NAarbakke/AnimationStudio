@@ -773,6 +773,13 @@ const qs = new URLSearchParams(location.search);
 let ft = Number(qs.get('t') || 0);
 window.__dbg = { M, mE, PATH, X2, state, terrainH };
 window.__film = { ready: loaded, seek: t => render(t), duration: DUR };
+// ?film&overlay: the HTML layer alone on a transparent page, for laying over the Blender render (video/cycles-finish.js)
+if (qs.has('overlay')) { canvas.style.visibility = 'hidden'; document.documentElement.style.background = document.body.style.background = 'transparent'; }
+// the choreography for Blender (video/conops/bake.js): pose a frame, then read the state back
+window.__bake = {
+  THREE, V, cover, site, scene, camera, MAT, PARTS, clip, puffs, WIND, SUN, X2, E, M, shared, plKick, plSrb, plJet, plGlow, reactorPower,
+  seek(t) { render(t); scene.updateMatrixWorld(true); return { m: M(t), S: Sv }; },
+};
 if (!qs.has('film')) {
   let last = performance.now(), paused = false;
   addEventListener('keydown', e => { if (e.code === 'Space') paused = !paused; if (e.code === 'ArrowRight') ft += 5; if (e.code === 'ArrowLeft') ft = Math.max(0, ft - 5); });

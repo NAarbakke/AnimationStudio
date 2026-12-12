@@ -1,16 +1,25 @@
 """Models for the Burevestnik film: exterior shell, launch site and rocks, procedural with AO baked in Cycles.
 
     npm run blender -- burevestnik/burevestnik.py    # -> site/public/models/burevestnik.glb
+                                                     #  + blender/burevestnik/out/burevestnik-cruise.glb
 
 Metres, built in the film's frame (+x forward, +y up, +z right) and turned Z-up only for Blender. Outer proportions follow
-Hecla & Kemp, Figures 2-3 and Table 1, as the film did before; seams, rivets and all of the site are visual interpretation,
-not engineering geometry. The film's internals for the cutaway stay in site/src/conops/main.js. Nodes:
+Hecla & Kemp, Figures 2-3 and Table 1, as the film did before; seams, rivets, intake, nozzle and all of the site are visual
+interpretation, not engineering geometry. The film's internals for the cutaway stay in site/src/conops/main.js. Nodes:
     skin, wing_R, wing_L, fin, stab_R, stab_L, kicker, booster_R, booster_L
         colour is AO and weathering only (grey); the film's materials set the paint. Each moves about its own origin.
+        The skin has the belly intake (an opening in the fairing shoulder with its duct) and a recessed tail base.
+    nozzle
+        the exhaust nozzle on the tail base (the film still draws its own)
     canister, launcher, shelter, rails, wall, building_a, building_b, mast, container, drums, barrier
         full colour in the vertices; origin on the ground, except the canister, which is centred on its axis
     rock_N
         unit rocks, scaled and scattered by the film
+
+The cruise model is the missile as it flies, for other projects (AeroSim's terrain-flight pages): wings and tails
+deployed at the film's pivots, no kicker or boosters, a lighter hull without rivets, the film's red paint baked into the
+vertex colours, and AO baked over the assembled missile, so the wing roots and tail shade each other. One node per part,
+transforms applied, film frame.
 """
 from __future__ import annotations
 
@@ -25,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # kit.py lives 
 from kit import Build, ROOT, bake, export, mix, setup, sstep, to_object
 
 OUT = ROOT / "site" / "public" / "models" / "burevestnik.glb"
+OUT_CRUISE = ROOT / "blender" / "burevestnik" / "out" / "burevestnik-cruise.glb"
 LEN, HW, HH = 9.51, 0.423, 0.2805
 XN, XT = LEN / 2, -LEN / 2
 TAU = 2 * math.pi
@@ -153,13 +163,75 @@ def noise1(x, seed):
     return math.sin(x * 2.1 + seed) * 0.5 + math.sin(x * 5.3 + seed * 2.1) * 0.3 + math.sin(x * 11.7 + seed * 0.7) * 0.2
 
 
-def hull():
-    """The fuselage on a grid whose rows and columns land exactly on the seams, which are cut into it and darkened."""
+# The engine intake: an opening in the forward face of the belly fairing (the shoulder between x = -1.35 and -1.6), where
+# the film has always put it, with a duct that narrows aft into the body to a throat.
+INTAKE_X = (-1.57, -1.375)                  # aft and forward edge of the mouth
+INTAKE_HALF = 0.2                           # half-width of the mouth
+INTAKE_A = (3 * math.pi / 2 - math.asin((INTAKE_HALF / HW) ** (1 / 0.32)),
+            3 * math.pi / 2 + math.asin((INTAKE_HALF / HW) ** (1 / 0.32)))   # its edges as section angles
+THROAT = (-2.2, -0.335, 0.05, 0.16)         # x, centre height, half-height, half-width
+BASE_X, BASE_Y, NOZZLE_R = XT + 0.03, 0.005, 0.155   # the tail base is recessed 3 cm into the skin
+
+
+def intake_duct(b, xs, angs):
+    """The duct from the mouth's rim (the skin's rows xs and columns angs round the hole) aft to a dark throat."""
+    rim = [(xs[0], a) for a in angs] + [(x, angs[-1]) for x in xs[1:]] + \
+          [(xs[-1], a) for a in angs[-2::-1]] + [(x, angs[0]) for x in xs[-2:0:-1]]
+    ends = []
+    for x, a in rim:
+        p = shell(x, a)
+        u = (x - xs[0]) / (xs[-1] - xs[0])             # 0 at the aft (lower) edge, 1 at the forward (upper) one
+        q = Vector((THROAT[0], THROAT[1] + (2 * u - 1) * THROAT[2], p.z / INTAKE_HALF * THROAT[3]))
+        ends.append((p, q))
+    steps = [0.0, 0.03, 0.12, 0.3, 0.55, 0.8, 1.0]     # the first step is the lip
+    tones = [0.62, 0.42, 0.16, 0.08, 0.05, 0.04, 0.03]
+    rings = [[b.vert(p.lerp(q, t), (k, k, k)) for p, q in ends] for t, k in zip(steps, tones)]
+    m = len(rim)
+    for ra, rb in zip(rings, rings[1:]):
+        for s in range(m):
+            b.faces.append((ra[s], rb[s], rb[(s + 1) % m], ra[(s + 1) % m]))
+    c = b.vert((THROAT[0], THROAT[1], 0.0), (0.02, 0.02, 0.02))
+    for s in range(m):
+        b.faces.append((rings[-1][s], c, rings[-1][(s + 1) % m]))
+
+
+def tail_base(b, columns):
+    """A flat base plate a little inside the skin's aft edge, round the nozzle's opening."""
+    out = [b.vert(shell(BASE_X, a), (0.3, 0.3, 0.3), (-1, 0, 0)) for a in columns]
+    inn = [b.vert((BASE_X, BASE_Y + NOZZLE_R * math.sin(a), NOZZLE_R * math.cos(a)), (0.22, 0.22, 0.22), (-1, 0, 0)) for a in columns]
+    m = len(columns)
+    for j in range(m):
+        b.faces.append((out[j], inn[j], inn[(j + 1) % m], out[(j + 1) % m]))
+
+
+def nozzle():
+    """A convergent nozzle on the tail base: a slightly boat-tailed metal shroud, a lip, a dark inside and the
+    turbine's tail cone. Origin at the film's origin, like the skin."""
     b = Shape()
-    stations = {round(mix(XT, XN, i / 320), 4) for i in range(321)}
+    along, at = Vector((-1, 0, 0)), Vector((BASE_X, BASE_Y, 0))
+    metal = lambda p: (lambda h: (mix(0.16, 0.2, h), mix(0.16, 0.15, h), mix(0.17, 0.13, h)))(sstep(BASE_X - 0.05, BASE_X - 0.24, p.x))   # heat-tinted to the exit
+    b.lathe([(0.0, NOZZLE_R + 0.002), (0.06, NOZZLE_R), (0.17, NOZZLE_R - 0.012), (0.24, NOZZLE_R - 0.02, False),
+             (0.245, NOZZLE_R - 0.03)], 48, metal, along, at)
+    b.lathe([(0.245, NOZZLE_R - 0.03), (0.22, NOZZLE_R - 0.034), (0.08, NOZZLE_R - 0.03), (0.0, NOZZLE_R - 0.03)],
+            48, lambda p: (0.07, 0.07, 0.07), along, at)
+    b.lathe([(0.0, 0.085), (0.05, 0.07), (0.13, 0.025), (0.15, 0.0)], 32, lambda p: (0.12, 0.12, 0.12), along, at)
+    b.lathe([(0.0, NOZZLE_R - 0.03), (0.0, 0.085)], 48, lambda p: (0.04, 0.04, 0.04), along, at)
+    return b
+
+
+def hull(fine=True):
+    """The fuselage on a grid whose rows and columns land exactly on the seams, which are cut into it and darkened.
+    With the intake mouth cut out of it and its duct, and the tail closed by a base plate round the nozzle.
+    fine=False: a third of the rows, half the columns and no rivets, for the cruise model."""
+    b = Shape()
+    rows = 320 if fine else 110
+    stations = {round(mix(XT, XN, i / rows), 4) for i in range(rows + 1)}
     GAP = 0.007
     for x in RINGS + [e for p in PANELS for e in p[:2]]:
         stations |= {round(x - GAP, 4), round(x, 4), round(x + GAP, 4)}
+    stations |= {round(x, 4) for x in INTAKE_X}
+    for k in range(1, 4):                              # rows across the mouth, so its rim follows the shoulder
+        stations.add(round(mix(*INTAKE_X, k / 4), 4))
     stations = sorted(stations)
     # columns evenly spaced by arc length on the mid-body section, then the seam columns
     dense = [i / 6000 * TAU for i in range(6001)]
@@ -168,12 +240,14 @@ def hull():
     for p, q in zip(pts, pts[1:]):
         arcs.append(arcs[-1] + (q - p).length)
     columns, k = [], 0
-    for n in range(150):
-        want = arcs[-1] * n / 150
+    ncols = 150 if fine else 76
+    for n in range(ncols):
+        want = arcs[-1] * n / ncols
         while arcs[k] < want:
             k += 1
         columns.append(dense[k])
     seam_columns = {round(a, 5) for a in LONGS} | {round(e, 5) for p in PANELS for e in p[2:]}
+    seam_columns |= {round(a, 5) for a in INTAKE_A}
     columns = sorted(set(round(a, 5) for a in columns) | seam_columns)
     ncol = len(columns)
     ring_set = {round(x, 4) for x in RINGS}
@@ -202,10 +276,18 @@ def hull():
             k *= 0.4 if s else 1.0
             b.vert(shell(x, a, -0.0035 if s else 0.0), (k, k, k))
     n = len(stations)
+    ia, ib = stations.index(round(INTAKE_X[0], 4)), stations.index(round(INTAKE_X[1], 4))
+    ja, jb = columns.index(round(INTAKE_A[0], 5)), columns.index(round(INTAKE_A[1], 5))
     for i in range(n - 1):
         for j in range(ncol):
+            if ia <= i < ib and ja <= j < jb:          # the intake mouth
+                continue
             p, q = i * ncol + j, i * ncol + (j + 1) % ncol
             b.faces.append((p, q, q + ncol, p + ncol))
+    intake_duct(b, [stations[i] for i in range(ia, ib + 1)], columns[ja:jb + 1])
+    tail_base(b, columns)
+    if not fine:
+        return b
     # rivets along the ring seams and the flank seams
     def rivet(p, out):
         e = out.orthogonal().normalized() * 0.006
@@ -696,6 +778,7 @@ def main():
         ("building_b", building(8, 4, 8, srgb(0x6f6c60), 72), 1.5, 0.3, True), ("mast", mast(), 0.5, 0.45, True), ("container", container(), 0.5, 0.3, True),
         ("drums", drums(), 0.4, 0.3, True), ("barrier", barrier(), 0.4, 0.35, True),
     ] + [(f"rock_{n}", rock(200 + n), 0.8, 0.35, True) for n in range(4)]
+    parts.insert(6, ("nozzle", nozzle(), 0.12, 0.4, False))
     objects = []
     for name, b, distance, floor, on_ground in parts:
         obj = to_object(name, z_up(b), None)
@@ -705,6 +788,41 @@ def main():
         objects.append(obj)
         print(f"{name}: {len(b.verts)} verts, {sum(len(f) - 2 for f in b.faces)} tris, mean AO {mean:.2f}", flush=True)
     export(objects, OUT)
+    cruise()
+
+
+# where the film hangs each part when the missile flies: (position, rotation about x), as site/src/conops/main.js does
+CRUISE_POSE = {"skin": ((0, 0, 0), 0), "nozzle": ((0, 0, 0), 0),
+               "wing_R": ((0.55, HH + 0.012, 0), 0), "wing_L": ((0.55, HH + 0.057, 0), 0),
+               "fin": ((XT + 0.63, -0.21, 0), math.pi / 2),
+               "stab_R": ((XT + 0.72, 0.22, HW * 0.7), 0), "stab_L": ((XT + 0.72, 0.22, -HW * 0.7), 0)}
+PAINT = srgb(0xa3161d)        # the film's MAT.skin and MAT.wing (0xa01820, close enough to share)
+
+
+def posed(b, offset, rx):
+    c, s = math.cos(rx), math.sin(rx)
+    rot = lambda v: (v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c)
+    b.verts = [tuple(a + o for a, o in zip(rot(v), offset)) for v in b.verts]
+    b.normals = [None if n is None else rot(n) for n in b.normals]
+    return b
+
+
+def cruise():
+    """The missile as it flies, painted, with AO baked over the whole assembly (see the module docstring)."""
+    ground, material = setup()
+    ground.hide_render = True
+    builds = {"skin": hull(fine=False), "nozzle": nozzle(), "wing_R": wing(1), "wing_L": wing(-1), "fin": fin(),
+              "stab_R": stab(1), "stab_L": stab(-1)}
+    objects = []
+    for name, b in builds.items():
+        posed(b, *CRUISE_POSE[name])
+        if name != "nozzle":
+            b.colors = [tuple(k * p for k, p in zip(col, PAINT)) for col in b.colors]
+        objects.append((to_object(name, z_up(b), None), b))
+    for obj, b in objects:                             # every part stays in the render, so each shades the others
+        mean = bake(obj, b, 0.25, 0.35, material)
+        print(f"cruise {obj.name}: {len(b.verts)} verts, {sum(len(f) - 2 for f in b.faces)} tris, mean AO {mean:.2f}", flush=True)
+    export([o for o, _ in objects], OUT_CRUISE)
 
 
 main()

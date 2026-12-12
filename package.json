@@ -26,6 +26,11 @@
     "video:x12:bake": "node video/x12/assets.js && node video/x12/bake.js",
     "video:x12:blender": "node blender/run.js x12/x12_film.py",
     "video:x12:finish": "node video/x12/finish.js",
+    "video:launch:blender": "node video/launch/assets.js && node blender/run.js launch/launch_film.py",
+    "video:launch:finish": "node video/cycles-finish.js launch",
+    "video:conops:bake": "node video/x12/assets.js && node video/launch/assets.js && node video/conops/bake.js",
+    "video:conops:blender": "node blender/run.js burevestnik/conops_film.py",
+    "video:conops:finish": "node video/cycles-finish.js conops",
     "video:web": "node video/web.js"
   },
   "dependencies": {
