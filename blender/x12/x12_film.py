@@ -18,6 +18,8 @@ Environment:
     X12_TIMES     seconds instead of frames ("4,16.5,30"), for stills
     X12_OUT       output folder (default video/out/x12-work/frames)
     X12_DICING    adaptive subdivision pixel size (default 1; 2 for quick looks)
+    X12_STILLS    JSON file of stills with their own cameras instead of the film's frames: [{"name", "t" seconds,
+                  "az" degrees round from the bow (+ port), "el" degrees up, "dist" m, "lens" mm, "up" aim height m, "shutter" open fraction of a frame (0.5)}]
     X12_SAVE      also save the built scene to this .blend
 Frames already on disk are skipped and a frame being rendered is claimed with a .lock file, so a stopped render resumes and
 several processes (one per GPU: CUDA_VISIBLE_DEVICES) or machines can share one output folder.
@@ -645,7 +647,8 @@ streaks = ot.mul(ot.mul(ot.ss(0.62, 0.78, streak_n), ot.ss(0.45, 0.7, ot.noise(P
 fmask = ot.mx(ot.mx(ot.mul(cap, 0.95), streaks), fr[0])
 age = fr[1]
 pattern = ot.lerp(ot.add(0.55, ot.mul(fn, 0.9)), ot.add(ot.mul(ot.ss(0.0, 0.09, lace), -1.0), 1.25), ot.mul(age, 0.8))
-foam = ot.ss(0.28, 0.8, ot.mul(fmask, pattern))
+tear = ot.noise(drift, 3.2, 5.0, 0.68, w=ot.mul(V_TIME, 0.8))
+foam = ot.ss(0.28, 0.8, ot.mul(ot.mul(fmask, pattern), ot.ss(0.3, 0.68, tear, 0.3, 1.35)))
 # capillary ripples and wind texture, as a bump on top of the displaced swell
 rip = ot.add(ot.noise(ot.vec("MULTIPLY", drift, (1.0, 1.6, 1.0)), 3.5, 3.0, 0.6, w=ot.mul(V_TIME, 0.6)), ot.mul(ot.noise(drift, 14.0, 2.0, 0.5, w=V_TIME), 0.35))
 rip_fade = ot.ss(250.0, 30.0, dist)
@@ -661,7 +664,8 @@ water_sh = ot.new("ShaderNodeAddShader")
 ot.set(water_sh.inputs[0], water.outputs[0])
 ot.set(water_sh.inputs[1], glow.outputs[0])
 foam_bsdf = ot.new("ShaderNodeBsdfPrincipled", {"Base Color": (0.78, 0.82, 0.84, 1), "Roughness": 0.7, "Subsurface Weight": 0.15,
-                                                 "Subsurface Radius": (0.3, 0.4, 0.45), "Subsurface Scale": 0.05})
+                                                 "Subsurface Radius": (0.3, 0.4, 0.45), "Subsurface Scale": 0.05,
+                                                 "Normal": ot.new("ShaderNodeBump", {"Strength": ot.mul(rip_fade, 0.8), "Distance": 0.09, "Height": tear}).outputs["Normal"]})
 sea_sh = ot.shmix(foam, water_sh.outputs[0], foam_bsdf.outputs[0])
 # inside the hull's waterplane the sea is the boat's business: no water over the cockpit sole
 bl = ot.new("ShaderNodeTexCoord", object=X12).outputs["Object"]
@@ -1730,8 +1734,41 @@ def frame_list():
     return [int(s) for s in spec.split(",")]
 
 
+def still(sp):
+    """One frame of the film seen from a camera placed round the boat; the horizon stays level, so the hull's attitude shows."""
+    f = min(NF - 2, round(sp["t"] * FPS))
+    bm, nxt = obj_m(FR[f, LAY["boat"]:LAY["boat"] + 16]), obj_m(FR[f + 1, LAY["boat"]:LAY["boat"] + 16])
+    fwd = (bm.to_3x3() @ Vector((1, 0, 0))).to_2d().normalized()
+    az, el = math.radians(sp["az"]), math.radians(sp["el"])
+    d2 = fwd * math.cos(az) + Vector((-fwd.y, fwd.x)) * math.sin(az)
+    aim = bm.translation + Vector((0, 0, sp.get("up", 0.8)))
+    pos = aim + Vector((d2.x * math.cos(el), d2.y * math.cos(el), math.sin(el))) * sp["dist"]
+    pos.z = max(pos.z, float(sea_h(pos.x, -pos.y, f / FPS)) + 0.7)
+    q = (aim - pos).to_track_quat("-Z", "Y")
+    scene.frame_set(f)
+    for idb in (CAM, cam_data):
+        idb.animation_data_clear()
+    CAM.rotation_mode, CAM.rotation_quaternion = "QUATERNION", q
+    move = nxt.translation - bm.translation
+    move.z = 0  # the camera boat runs alongside: the hull stays sharp, sea and spray streak
+    bake_keys(CAM, "location", np.array([pos, pos + move]), np.array([f, f + 1.0]))
+    cam_data.lens, cam_data.dof.focus_distance, cam_data.dof.aperture_fstop = sp["lens"], (aim - pos).length, 5.6
+    cam_ms[f], fov[f] = Matrix.LocRotScale(pos, q, None), math.degrees(2 * math.atan(12.0 / sp["lens"]))
+    scene.frame_set(f)
+    update_frame(f)
+    scene.render.motion_blur_shutter = sp.get("shutter", 0.5)
+    scene.render.filepath = str(OUT / f"{sp['name']}.png")
+    bpy.ops.render.render(write_still=True)
+
+
 OUT.mkdir(parents=True, exist_ok=True)
-todo = frame_list()
+if os.environ.get("X12_STILLS"):
+    for sp in json.loads(Path(os.environ["X12_STILLS"]).read_text()):
+        if not (OUT / f"{sp['name']}.png").exists():
+            t0 = time.time()
+            still(sp)
+            print(f"still {sp['name']} ({sp['t']:.2f} s) in {time.time() - t0:.0f} s", flush=True)
+todo = [] if os.environ.get("X12_STILLS") else frame_list()
 t_all = time.time()
 for f in todo:
     png = OUT / f"{f:04d}.png"
