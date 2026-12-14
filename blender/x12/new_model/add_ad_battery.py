@@ -1,5 +1,5 @@
 """Builds the compact X-12 we use from the supplied one: the hull fixes in fix_hull.py, and the rear air defence battery
-(launcher deck and two trainable launchers) moved over from the old X-12 model.
+(launcher deck and two trainable launchers) moved over from the old X-12 model, plus the foredeck weapon station in add_rws.py.
 
     npm run blender -- x12/new_model/add_ad_battery.py    # X12_Compact.blend + old glb -> X12_Compact_AD.blend
 
@@ -19,6 +19,7 @@ from mathutils import Matrix, Vector
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
+import add_rws  # noqa: E402
 import fix_hull  # noqa: E402
 
 ROOT = HERE.parent.parent.parent
@@ -125,5 +126,6 @@ for side, sign in (("port", 1), ("starboard", -1)):
 for block in list(bpy.data.materials):
     if block.name.split(".")[0] in MATERIALS and not block.users:
         bpy.data.materials.remove(block)
+add_rws.add(boat)
 bpy.ops.wm.save_as_mainfile(filepath=str(DST), copy=True)
 print(f"saved {DST}")

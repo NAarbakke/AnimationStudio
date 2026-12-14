@@ -1,5 +1,7 @@
 // Launch animation. Migrated from the single-file page; same renderer budget as the labs (see src/shared/stage.ts).
 import * as T from 'three';
+import { finish } from '../shared/finish';
+import { addFilmAA } from '../shared/filmAA';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -75,11 +77,12 @@ vec3 skyCol(vec3 v){
   return col*a;
 }
 `;
-// Known bug, kept on purpose. These are spliced mid-line, and #include must sit on its own line, so every
-// shader using them (earth, clouds, atmosphere, flood beams, plumes, smoke/fire) fails to compile and draws nothing.
-// Fix = wrap each in '\n'; but the page was tuned without those layers, and with them it drops to ~7 fps on Intel UHD.
-const LOGV = '#include <logdepthbuf_vertex>', LOGPV = '#include <common>\n#include <logdepthbuf_pars_vertex>';
-const LOGF = '#include <logdepthbuf_fragment>', LOGPF = '#include <logdepthbuf_pars_fragment>';
+// Three expands includes only at line boundaries. These chunks are also
+// interpolated inside single-line main() functions.
+const LOGV = '\n#include <logdepthbuf_vertex>\n', LOGPV = '#include <common>\n#include <logdepthbuf_pars_vertex>\n';
+const LOGF = '\n#include <logdepthbuf_fragment>\n', LOGPF = '#include <logdepthbuf_pars_fragment>\n';
+// Reserve the multi-octave planet layers and large particle systems for capture.
+const film = new URLSearchParams(location.search).has('film');
 const skyUniforms = { uSun: { value: SUN }, uCam: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 } };
 
 // ---------- sky dome, stars ----------
@@ -160,7 +163,7 @@ const earthMat = new THREE.ShaderMaterial({
     vec3 H = normalize(V + uSun);
     col += sunC*pow(max(dot(n,H),0.0),140.0)*(1.0-land)*smoothstep(0.0,0.1,ndl)*1.5;
 
-    float night = smoothstep(0.05,-0.12,ndl);
+    float night = 1.0 - smoothstep(-0.12,0.05,ndl);
     if (night > 0.0) {
       float ci = smoothstep(0.32, 0.7, fbm(n*38.0, 5)) * land * (1.0-ice);
       ci += land*exp(-d/45.0)*smoothstep(0.0, 0.6, fbm(n*700.0,3)+0.25)*0.7;   // Space Coast towns
@@ -168,7 +171,7 @@ const earthMat = new THREE.ShaderMaterial({
     }
     float rim = pow(1.0 - max(dot(n,V),0.0), 4.0);
     col += vec3(0.22,0.45,1.0)*rim*smoothstep(-0.2,0.35,ndl)*0.7;
-    col += vec3(1.0,0.35,0.1)*rim*smoothstep(-0.25,0.0,ndl)*smoothstep(0.15,0.0,ndl)*0.5;
+    col += vec3(1.0,0.35,0.1)*rim*smoothstep(-0.25,0.0,ndl)*(1.0-smoothstep(0.0,0.15,ndl))*0.5;
 
     float dist = length(uCam - vW);
     float haze = 1.0 - exp(-dist*0.012*exp(-uAlt/8.0));
@@ -178,7 +181,7 @@ const earthMat = new THREE.ShaderMaterial({
 });
 // A fine polar cap around the pad plus the rest of the globe, so the ground stays true to the sphere near the pad.
 const CAP = 0.05;
-for (const g of [new THREE.SphereGeometry(R, 256, 64, 0, Math.PI * 2, 0, CAP), new THREE.SphereGeometry(R, 256, 128, 0, Math.PI * 2, CAP, Math.PI - CAP)]) {
+if (film) for (const g of [new THREE.SphereGeometry(R, 256, 64, 0, Math.PI * 2, 0, CAP), new THREE.SphereGeometry(R, 256, 128, 0, Math.PI * 2, CAP, Math.PI - CAP)]) {
   const e = new THREE.Mesh(g, earthMat); e.position.copy(EC); scene.add(e);
 }
 const cloudMat = new THREE.ShaderMaterial({
@@ -198,7 +201,7 @@ const cloudMat = new THREE.ShaderMaterial({
   }`
 });
 const clouds = new THREE.Mesh(new THREE.SphereGeometry(R + 7, 256, 128), cloudMat);
-clouds.position.copy(EC); scene.add(clouds);
+clouds.position.copy(EC); if (film) scene.add(clouds);
 
 const atmoUniforms = Object.assign({ uFade: { value: 0 }, uEC: { value: EC } }, skyUniforms);
 const atmo = new THREE.Mesh(new THREE.SphereGeometry(R + 70, 192, 96), new THREE.ShaderMaterial({
@@ -214,7 +217,7 @@ const atmo = new THREE.Mesh(new THREE.SphereGeometry(R + 70, 192, 96), new THREE
     gl_FragColor = vec4(col*g*1.6*uFade, 1.0);
   }`
 }));
-atmo.position.copy(EC); scene.add(atmo);
+atmo.position.copy(EC); if (film) scene.add(atmo);
 
 // ---------- lights ----------
 const hemi = new THREE.HemisphereLight(0x2a3a66, 0x07080c, 0.55); scene.add(hemi);
@@ -227,6 +230,9 @@ const white = new THREE.MeshStandardMaterial({ color: 0xe9e9e6, roughness: 0.42,
 const black = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.6, metalness: 0.2 });
 const steel = new THREE.MeshStandardMaterial({ color: 0x3b3834, roughness: 0.35, metalness: 0.85 });
 const towerMat = new THREE.MeshStandardMaterial({ color: 0x55504a, roughness: 0.7, metalness: 0.5 });
+finish(white, 'paint', 5 * M);
+finish(black, 'matte', 3 * M);
+finish(steel, 'metal', 2 * M);
 const hot = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) });
 
 const pad = new THREE.Group(); pad.scale.setScalar(M); scene.add(pad);
@@ -351,8 +357,10 @@ const mvacMat = new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.4
   const pts = [[RB, 61.2], [2.6, 62.4], [2.6, 69]];
   for (let i = 1; i <= 12; i++) { const u = i / 12; pts.push([2.6 * Math.sqrt(1 - u * u) * (1 - 0.08 * u), 69 + u * 6]); }
   const prof = pts.map(([r, y]) => new THREE.Vector2(Math.max(r, 0.001), y - 61.2));
+  const shell = finish(white.clone(), 'paint', 5 * M);
+  shell.side = THREE.DoubleSide;
   fair.forEach((f, i) => {
-    const m = new THREE.Mesh(new THREE.LatheGeometry(prof, 32, i * Math.PI, Math.PI), new THREE.MeshStandardMaterial({ color: 0xe9e9e6, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(new THREE.LatheGeometry(prof, 32, i * Math.PI, Math.PI), shell);
     f.add(m);
   });
 }
@@ -434,7 +442,7 @@ function makeSystem(max, frag, blending) {
   }
   g.instanceCount = 0;
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: partU, vertexShader: partVS, fragmentShader: frag, transparent: true, depthWrite: false, blending }));
-  mesh.frustumCulled = false; scene.add(mesh);
+  mesh.frustumCulled = false; if (film) scene.add(mesh);
   const F = n => new Float32Array(max * n);
   return { max, n: 0, g, at, mesh, p: F(3), v: F(3), age: F(1), life: F(1), s0: F(1), s1: F(1), a0: F(1), drag: F(1), rise: F(1), heat: F(1), seed: F(1), em: F(1) };
 }
@@ -443,7 +451,9 @@ const smoke = makeSystem(9000, LOGPF + `uniform sampler2D uTex; varying vec2 vUv
 const fire = makeSystem(3000, LOGPF + `uniform sampler2D uTex; varying vec2 vUv; varying float vA, vHeat; varying vec3 vLight;
   void main(){ ` + LOGF + ` float a = texture2D(uTex, vUv).a*vA;
     vec3 c = mix(vec3(1.0,0.28,0.05), vec3(1.0,0.82,0.55), vHeat)*(1.2 + vHeat*4.0);
-    gl_FragColor = vec4(c, a); }`, THREE.AdditiveBlending);
+    // The plume mesh supplies the bright core. Keep overlapping sprites
+    // translucent so their sum does not wash out the vehicle and HUD.
+    gl_FragColor = vec4(c, a * 0.035); }`, THREE.AdditiveBlending);
 fire.mesh.renderOrder = 1;
 
 function spawn(S, px, py, pz, vx, vy, vz, life, s0, s1, a0, drag, rise, heat, em, age) {
@@ -587,7 +597,9 @@ const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
 const composer = new THREE.EffectComposer(renderer, rt);
 composer.setPixelRatio(Q.pr);
 composer.addPass(new THREE.RenderPass(scene, camera));
-const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.55, 0.9);
+const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), 0.38, 0.32, 0.9);
+// Keep the bright pass bounded, but avoid 8-bit steps in the very dim halo.
+for (const target of [...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical]) target.texture.type = THREE.HalfFloatType;
 { const set = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => set(Math.ceil(w / 2), Math.ceil(h / 2)); } // half-res glow
 composer.addPass(bloom);
 const grade = new THREE.ShaderPass({
@@ -596,7 +608,7 @@ const grade = new THREE.ShaderPass({
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uExp; uniform vec2 uRes; varying vec2 vUv;
     vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
     void main(){
-      vec2 dc = vUv - 0.5; float ca = dot(dc,dc)*0.012;
+      vec2 dc = vUv - 0.5; float ca = dot(dc,dc)*0.002;
       vec3 col = vec3(texture2D(tDiffuse, vUv + dc*ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - dc*ca).b);
       col = aces(col*uExp);
       col = pow(col, vec3(1.0/2.2));
@@ -606,6 +618,7 @@ const grade = new THREE.ShaderPass({
     }`
 });
 composer.addPass(grade);
+addFilmAA(composer);
 function resize() {
   const w = innerWidth, h = innerHeight;
   camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -782,7 +795,7 @@ function frame(now) {
   const glow = t > T_SES ? smooth(T_SES, T_SES + 30, t) * (t > T_SECO ? Math.exp(-(t - T_SECO) * 0.1) : 1) : 0;
   mvacMat.emissive.setRGB(2.6 * glow, 0.7 * glow, 0.15 * glow);
 
-  if (!paused) {
+  if (film && !paused) {
     emit(t, dtSim, dtReal);
     updateSystem(fire, dtReal, true);
     updateSystem(smoke, dtSim, false);

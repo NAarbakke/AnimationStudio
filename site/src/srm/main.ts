@@ -2,6 +2,7 @@
 // voxelised in a worker, burn-back is a distance field, and ballistics + visuals are derived from that.
 import * as THREE from 'three';
 import { createStage, lin } from '../shared/stage';
+import { finish } from '../shared/finish';
 import { createPlume } from '../shared/plume';
 import { ambient, machFromArea, thrustCoef } from '../shared/nozzle';
 import { PROPS, simulate, at, type Sim, type Propellant } from './ballistics';
@@ -88,6 +89,8 @@ const MAT = {
   case: std(0x9aa1aa, 0.85, 0.3), insul: std(0x2b2826, 0.1, 0.8), nozzle: std(0x2f2b28, 0.35, 0.55, { emissive: lin(0xff5a1a), emissiveIntensity: 0 }),
   steel: std(0xb0b8c2, 0.9, 0.28), cut: std(0xc9412a, 0.1, 0.6, { emissive: lin(0x3a0a03) }), ign: std(0xc98a4a, 0.6, 0.4, { emissive: lin(0xffc070), emissiveIntensity: 0 }),
 };
+for (const m of [MAT.case, MAT.steel, MAT.ign]) finish(m, 'metal', 0.5);
+for (const m of [MAT.insul, MAT.nozzle]) finish(m, 'matte', 0.5);
 const clipPlane = new THREE.Plane(new V3(-1, 0, 0), 0); // keeps x <= 0
 const hw = new THREE.Group(); scene.add(hw);
 let volume: ReturnType<typeof createGrainVolume> | null = null;
@@ -116,10 +119,11 @@ function buildHardware() {
       mesh.visible = role !== 'grain';
       const old = mesh.material as THREE.MeshStandardMaterial;
       const col = (mesh.userData.col ??= old.color ? old.color.clone() : new THREE.Color(0.6, 0.6, 0.6)) as THREE.Color;
-      mesh.material = new THREE.MeshStandardMaterial({
-        color: col, metalness: role === 'insulation' || role === 'liner' ? 0.1 : 0.7, roughness: 0.4, side: THREE.DoubleSide, envMapIntensity: 0.75,
+      const matte = role === 'insulation' || role === 'liner' || role === 'nozzle';
+      mesh.material = finish(new THREE.MeshStandardMaterial({
+        color: col, metalness: matte ? 0.1 : 0.78, roughness: matte ? 0.64 : 0.33, side: THREE.DoubleSide, envMapIntensity: 0.75,
         clippingPlanes: S.cut ? [clipPlane] : [], emissive: role === 'nozzle' ? lin(0xff5a1a) : new THREE.Color(0), emissiveIntensity: 0,
-      });
+      }), matte ? 'matte' : 'metal', 0.5);
       if (role === 'nozzle') mesh.userData.hot = true;
     }
     return;
@@ -608,6 +612,7 @@ function film() {
   const shot = () => { // overview, pulled back and down so the plume stays in frame
     goStep(0, true); controls.target.y -= 0.7;
     camera.position.sub(controls.target).multiplyScalar(1.35).add(controls.target);
+    camera.lookAt(controls.target); // seek(0) renders before the first controls.update()
   };
   shot();
   let ft = 0;

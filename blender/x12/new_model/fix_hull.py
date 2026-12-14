@@ -15,6 +15,7 @@ from pathlib import Path
 import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.geometry import tessellate_polygon
 
 sys.dont_write_bytecode = True
@@ -137,7 +138,29 @@ def bow_webs():
         obj.modifiers.new("Thickness", "SOLIDIFY").thickness = .012
 
 
+def patches():
+    """The wear patches lie on the tubes like bonded rubber: about 1 mm proud with no thickness, in a clearly lighter grey."""
+    for tube in ("Fabric chamber", "Fabric chamber.001"):
+        me = bpy.data.objects[tube].data
+        surface = BVHTree.FromPolygons([v.co for v in me.vertices], [p.vertices for p in me.polygons])
+        for obj in bpy.data.objects:
+            if not obj.name.startswith("Grey square tread") or (obj.data.vertices[0].co.y > 0) != (me.vertices[len(me.vertices) // 2].co.y > 0):
+                continue
+            obj.modifiers.clear()
+            for vert in obj.data.vertices:
+                point, normal, _, _ = surface.find_nearest(vert.co)
+                if normal.dot(vert.co - point) < 0:
+                    normal.negate()
+                vert.co = point + normal * .0012
+            obj.data.update()
+    shader = bpy.data.materials["Grey wear pads"].node_tree.nodes["Principled BSDF"]
+    shader.inputs["Base Color"].default_value = (.12, .15, .165, 1)  # the tube is (.0026, .0041, .0055)
+    shader.inputs["Roughness"].default_value = .64
+    bpy.data.materials["Grey wear pads"].diffuse_color = (.12, .15, .165, 1)
+
+
 def apply():
+    patches()
     hull_sections()
     rails()
     bow_webs()

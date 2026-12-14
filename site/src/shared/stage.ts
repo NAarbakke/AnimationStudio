@@ -1,5 +1,6 @@
 // Renderer + post stack shared by the labs: HDR target, half-res bloom, ACES grade, adaptive render scale.
 import * as THREE from 'three';
+import { addFilmAA } from './filmAA';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -53,6 +54,7 @@ export function createStage(canvas: HTMLCanvasElement, host: HTMLElement, { dept
       }`,
   });
   composer.addPass(grade);
+  addFilmAA(composer);
 
   const hooks: (() => void)[] = [];
   const resize = () => {

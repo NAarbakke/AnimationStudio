@@ -43,7 +43,8 @@ export async function renderVideo({ page: target, out, duration = 10, fps = 30, 
 
   const remote = /^https?:/.test(target);
   const server = remote ? null : await (await createServer({ ...(siteRoot ? { root: siteRoot, configFile: false } : { configFile: resolve(root, 'vite.config.ts') }), logLevel: 'warn', server: { hmr: false, watch: null } })).listen();
-  const url = remote ? target : new URL(target, server.resolvedUrls.local[0]).href;
+  const url = new URL(target, server?.resolvedUrls.local[0]);
+  if (!remote && (name === 'index' || name === 'engine')) url.searchParams.set('film', '');
 
   const browser = await chromium.launch({ channel: channel === 'chromium' ? undefined : channel, args: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=d3d11'] });
   const ffmpeg = spawn(process.env.FFMPEG_PATH || ffmpegStatic, [
@@ -59,7 +60,7 @@ export async function renderVideo({ page: target, out, duration = 10, fps = 30, 
     let pageError;
     page.on('pageerror', e => { pageError = e; console.error(`[page] ${e.message}`); });
     await page.addInitScript(virtualClock);
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await page.waitForFunction(() => typeof window.__film !== 'undefined' || document.readyState === 'complete', null, { timeout: 120000 });
     await page.evaluate(() => Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 15000))]));
     for (const sel of click) await page.click(sel);

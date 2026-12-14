@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createStage, lin, NOISE } from '../shared/stage';
+import { finish } from '../shared/finish';
 import { arcticHeight, TERRAIN_GLSL } from './arctic.js';
 
 const DEG = Math.PI / 180, DUR = 180;
@@ -231,17 +232,8 @@ const MAT = {
   payload: std(0x4b5244, { roughness: 0.8, clippingPlanes: [clip] }),
   avionics: std(0x2d3a45, { roughness: 0.6, clippingPlanes: [clip] }),
 };
-// Subtle paint variation in object space; stable when seeking or moving the camera.
-for (const mat of [MAT.skin, MAT.wing]) {
-  mat.onBeforeCompile = shader => {
-    shader.vertexShader = 'varying vec3 vPaint;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = position;');
-    shader.fragmentShader = 'varying vec3 vPaint;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      float grain = fract(sin(dot(floor(vPaint*850.0), vec3(12.9898,78.233,37.719)))*43758.5453);
-      float wear = sin(vPaint.x*10.0 + sin(vPaint.z*23.0))*sin(vPaint.y*32.0 + vPaint.x*2.0);
-      diffuseColor.rgb *= 0.96 + grain*0.055 + wear*0.035;`);
-  };
-  mat.customProgramCacheKey = () => 'conops-red-paint-v1';
-}
+for (const mat of [MAT.skin, MAT.wing]) finish(mat, 'paint', 1.6);
+finish(MAT.rock, 'matte', 4);
 
 // ---------- vehicle (Table 1: 9.51 m, 0.846 × 0.561 m section, 5.6 m span, 14.8° sweep) ----------
 const LEN = 9.51, HW = 0.423, HH = 0.2805, XT = -LEN / 2;

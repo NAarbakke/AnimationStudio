@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createStage, lin, NOISE } from '../shared/stage';
+import { finish } from '../shared/finish';
 
 const DUR = 39, G = 9.81, DEG = Math.PI / 180;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -299,7 +300,25 @@ const cropMat = new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0, 
 const FADE_GLSL = `
   float rd = length(ib.xz - uImpactXZ), rn = fract(sin(dot(ib.xz, vec2(127.1, 311.7)))*43758.5453);
   float plantFade = 1.0 - smoothstep(0.0, 0.3, uReveal*1.7 - (rd/${REVEAL.length.toFixed(1)} + 0.35*rn));`;
+// Thin leaves transmit some warm light from the sun-facing side. Use the
+// same shading on the plants that fade out during the move into the field.
+function foliage(sh) {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    #if NUM_DIR_LIGHTS > 0
+      float backlight = max(0.0, -dot(normal, directionalLights[0].direction));
+      vec3 through = diffuseColor.rgb * vec3(1.0, 0.85, 0.46) * directionalLights[0].color;
+      reflectedLight.indirectDiffuse += through * (0.04 + 0.14 * backlight);
+    #endif
+    // As leaves become subpixel, converge on an average canopy brightness.
+    float farLeaf = smoothstep(6.0, 32.0, vViewPosition.z);
+    reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, diffuseColor.rgb * 0.55, farLeaf * 0.72);`);
+}
 const sway = sh => {
+  foliage(sh);
+  sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+    float canopy = smoothstep(0.05, 0.85, position.y);
+    vec3 leaf = mix(vColor.rgb, vec3(dot(vColor.rgb, vec3(0.21, 0.72, 0.07))), 0.13);
+    vColor.rgb = leaf * mix(vec3(0.52, 0.54, 0.63), vec3(1.05, 0.82, 0.70), canopy);`);
   Object.assign(sh.uniforms, { uDrone: droneU, uWash: washU, uTime: shared.uTime, uKick: kickU, uImpactXZ: impactXZ });
   sh.vertexShader = 'uniform vec3 uDrone; uniform float uWash; uniform float uTime; uniform float uKick; uniform vec2 uImpactXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
     vec3 ib = (modelMatrix*instanceMatrix*vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -383,7 +402,9 @@ function addTrees(gltf) {
     (batches[`tree_${i < near ? '' : 'far_'}${Math.floor(r() * 3)}`] ??= []).push([m, c]);
   });
   // the shadow map only ever covers the middle of the field, so the trees can't reach it; their shading is baked instead
-  addInstances(gltf, batches, new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, vertexColors: true }), false);
+  const treeMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, vertexColors: true });
+  treeMat.onBeforeCompile = foliage;
+  addInstances(gltf, batches, treeMat, false);
 }
 {
   const yard = new THREE.Group(); yard.position.set(300, 0, -230); yard.rotation.y = 0.35;
@@ -475,6 +496,9 @@ const razorbill = new GLTFLoader().loadAsync('/models/razorbill.glb').then(gltf 
     rod_shaft: std(0x4d5056, 0.55, 0.45), rod_tape: std(0xf0f1f2, 0.22, 1), rod_cone: std(0x1c1d20, 0.45, 0.2), rod_cap: std(0x1c1d20, 0.45, 0.2),
     rod_fins: std(0xd94f08, 0.6, 0, { side: THREE.DoubleSide }), rod_ring: std(0xc8ccd0, 0.25, 1),
   };
+  for (const m of [MAT.hub, MAT.top, MAT.arm, MAT.rod_cone, MAT.rod_cap]) finish(m, 'matte', 0.32);
+  for (const m of [MAT.motor, MAT.release, MAT.rod_shaft, MAT.rod_ring]) finish(m, 'metal', 0.24);
+  for (const m of [MAT.leg, MAT.battery, MAT.rod_fins]) finish(m, 'paint', 0.3);
   model.traverse(o => { if (o.isMesh) { const n = o.name.toLowerCase(); o.material = MAT[n] ?? MAT[n.split('_')[0]] ?? MAT.hub; o.castShadow = o.receiveShadow = true; } });
   const box = new THREE.Box3();
   for (let n = 0; n < 4; n++) {

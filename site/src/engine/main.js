@@ -1,5 +1,7 @@
 // Liquid-engine lab. Migrated as-is from the single-file page; new code lives in TypeScript (see src/srm).
 import * as T from 'three';
+import { finish } from '../shared/finish';
+import { addFilmAA } from '../shared/filmAA';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -131,6 +133,7 @@ const grade = new THREE.ShaderPass({
     }`
 });
 composer.addPass(grade);
+addFilmAA(composer);
 
 const NOISE = `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -173,6 +176,8 @@ const MAT = {
   dark: std(0x34302c, 0.6, 0.6),
   inj: std(0xd0d6de, 0.9, 0.25, { emissive: lin(0x9fd8ff), emissiveIntensity: 0 }),
 };
+for (const m of [MAT.jacket, MAT.liner, MAT.steel, MAT.rotor, MAT.pipe, MAT.housing, MAT.inj]) finish(m, 'metal', 0.55);
+for (const m of [MAT.ext, MAT.dark]) finish(m, 'matte', 0.7);
 const XRAY = [MAT.pipe, MAT.housing, MAT.dark];
 function setXray(on) {
   for (const m of XRAY) { m.transparent = on; m.opacity = on ? 0.16 : 1; m.depthWrite = !on; m.needsUpdate = true; }
