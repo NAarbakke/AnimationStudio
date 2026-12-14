@@ -20,7 +20,7 @@ try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   page.on('pageerror', e => console.error(`[page] ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.error(`[console] ${m.text()}`); });
-  await page.goto(new URL(target, server.resolvedUrls.local[0]).href, { waitUntil: 'load' });
+  await page.goto(new URL(target, server.resolvedUrls.local[0]).href, { waitUntil: 'load', timeout: 180000 });
   await page.evaluate(() => window.__film.ready);
   await page.evaluate(() => document.fonts.ready);
   for (const t of times) {

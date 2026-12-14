@@ -476,6 +476,23 @@ def boat_material(m):
         spec.update(col=(0.075, 0.085, 0.06, 1), rough=0.6, grime=0.5, streaks=0.35, bump=("orange", 0.008))
     elif name == "Carbon dash":
         spec.update(rough=0.3, coat=1.0, bump=("tiles", 0.1))
+    # the compact X-12 (blender/x12/new_model): its own colours, weathered the same way
+    elif name == "Slate panels":  # the hull, the mast fairing panels
+        spec.update(rough=0.32, coat=0.35, grime=0.4, streaks=0.18, wet=0.6, bump=("orange", 0.004))
+    elif name == "Basalt ceramic":  # superstructure, pods, launcher deck
+        spec.update(rough=0.42, metal=0.15, coat=0.15, grime=0.45, streaks=0.3, bump=("orange", 0.006))
+    elif name in ("Night graphite", "Graphite shell", "Charcoal trim", "Obsidian"):
+        spec.update(rough=0.45, metal=0.2, coat=0.1, grime=0.4, streaks=0.25, bump=("orange", 0.008))
+    elif name == "Black Hypalon":
+        spec.update(rough=0.58, sheen=0.35, grime=0.25, streaks=0.25, wet=0.9, bump=("fabric", 0.25), bevel=0.0)
+    elif name in ("Rubbing strake", "Nitrile"):
+        spec.update(rough=0.75, wet=0.9, bevel=0.0, bump=("fabric", 0.15))
+    elif name in ("Grey wear pads", "Graphite non-slip"):
+        spec.update(rough=0.85, grime=0.45, bump=("diamond", 0.6))
+    elif name in ("316 polished", "Anodised aluminium", "Parkerised hardware"):
+        spec.update(rough={"316 polished": 0.18, "Anodised aluminium": 0.3, "Parkerised hardware": 0.4}[name], metal=1.0, grime=0.25)
+    elif name in ("Optical coating", "Optical window", "IR coating"):
+        spec.update(rough=0.03, coat=1.0, film=320.0, bevel=0.002, grime=0.05)
     else:
         spec.update(rough=0.5, grime=0.35)
     nrm, dark, rough = surface_detail(t, spec["rough"], spec["bevel"] or 0.0005, grime=spec["grime"], streaks=spec["streaks"], wet=spec["wet"], obj_coords=co)
@@ -532,8 +549,26 @@ for ob in [PART.get("Hull"), *(PART["Hull"].children_recursive if PART.get("Hull
 vinyl, vt, vout = new_material("Hull number vinyl")
 vt.set(vout.inputs["Surface"], vt.new("ShaderNodeBsdfPrincipled", {"Base Color": (0.55, 0.56, 0.55, 1), "Roughness": 0.45}).outputs[0])
 tube = PART.get("Tube collar")
-tube_mesh = next((o for o in ([tube] + list(tube.children_recursive) if tube else []) if o.type == "MESH"), None)
-if tube_mesh is not None:
+tube_meshes = [o for o in ([tube] + list(tube.children_recursive) if tube else []) if o.type == "MESH"]
+
+
+def tube_mesh_at(p):
+    """The collar piece under a point in the boat: the one with most vertices near it (the collar is many pieces: chambers,
+    seams, handles, and the big fabric chamber wins)."""
+    inv = X12.matrix_world.inverted()
+    best, best_n = None, -1
+    for o in tube_meshes:
+        m = inv @ o.matrix_world
+        co = np.empty(len(o.data.vertices) * 3)
+        o.data.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3) @ np.array(m.to_3x3()).T + np.array(m.translation)
+        n = int(np.sum(np.linalg.norm(co - np.array(p), axis=1) < 0.4))
+        if n > best_n:
+            best, best_n = o, n
+    return best
+
+
+if tube_meshes:
     tp_ = boat_local_verts(["Tube collar"])
     for side in (1, -1):
         sel = tp_[(np.abs(tp_[:, 0] - 2.6) < 0.3) & (tp_[:, 1] * side > 0)]
@@ -550,7 +585,7 @@ if tube_mesh is not None:
         hn.location = (2.6, side * (ymax + 0.05), zc)
         hn.rotation_euler = (math.pi / 2, 0, math.pi if side > 0 else 0.0)  # read left to right from each side
         ss_ = hn.modifiers.new("fine", "SUBSURF"); ss_.subdivision_type = "SIMPLE"; ss_.levels = ss_.render_levels = 3
-        sw = hn.modifiers.new("wrap", "SHRINKWRAP"); sw.target = tube_mesh; sw.wrap_method = "NEAREST_SURFACEPOINT"; sw.offset = 0.003
+        sw = hn.modifiers.new("wrap", "SHRINKWRAP"); sw.target = tube_mesh_at((2.6, side * ymax, zc)); sw.wrap_method = "NEAREST_SURFACEPOINT"; sw.offset = 0.003
 
 # ---------------------------------------------------------------- ocean: the film's swell plus short chop, as true displacement
 CHOP = []
@@ -1527,8 +1562,10 @@ def key_object(ob, ms, cut_frames=()):
 
 
 shot = FR[:, LAY["shot"]].astype(int)
-CUTS = [int(f) for f in range(1, NF) if shot[f] != shot[f - 1]]
-key_object(X12, mats("boat"))
+# the film is an edit of the world's timeline: each frame's world time, and a cut wherever the shot changes or world time jumps
+WT = FR[:, LAY["t"]].astype(float)
+CUTS = [int(f) for f in range(1, NF) if shot[f] != shot[f - 1] or abs(WT[f] - WT[f - 1] - 1 / FPS) > 1e-3]
+key_object(X12, mats("boat"), CUTS)
 rig = FR[:, LAY["rig"]:LAY["rig"] + 7]
 RIG_AXES = {"rig_nav": (0, 2, 1), "rig_gim": (1, 2, 1), "rig_gim_tilt": (2, 1, -1), "rig_port_train": (3, 2, 1), "rig_port_elev": (4, 1, -1),
             "rig_starboard_train": (5, 2, 1), "rig_starboard_elev": (6, 1, -1)}
@@ -1541,19 +1578,19 @@ for name, (col_, axis, sgn) in RIG_AXES.items():
     e = np.zeros((NF, 3))
     e[:, axis] = sgn * rig[:, col_]
     bake_keys(ob, "rotation_euler", e, frames)
-key_object(DRONE, [obj_m(FR[f, LAY["drone"] + 1:LAY["drone"] + 17]) for f in range(NF)])
+key_object(DRONE, [obj_m(FR[f, LAY["drone"] + 1:LAY["drone"] + 17]) for f in range(NF)], CUTS)
 bake_keys(DRONE, "hide_render", 1 - FR[:, LAY["drone"]], frames, 0)
 for ch in DRONE.children:
     bake_keys(ch, "hide_render", 1 - FR[:, LAY["drone"]], frames, 0)
-key_object(MISSILE, [obj_m(FR[f, LAY["missile"] + 1:LAY["missile"] + 17]) for f in range(NF)])
+key_object(MISSILE, [obj_m(FR[f, LAY["missile"] + 1:LAY["missile"] + 17]) for f in range(NF)], CUTS)
 for ob in [MISSILE, *MISSILE.children]:
     bake_keys(ob, "hide_render", 1 - FR[:, LAY["missile"]], frames, 0)
 for i, ob in enumerate(DEBRIS):
     base = LAY["debris"] + 17 * i
-    key_object(ob, [obj_m(FR[f, base + 1:base + 17]) for f in range(NF)])
+    key_object(ob, [obj_m(FR[f, base + 1:base + 17]) for f in range(NF)], CUTS)
     bake_keys(ob, "hide_render", 1 - FR[:, base], frames, 0)
 for i, ob in enumerate(SHIPS):
-    key_object(ob, [obj_m(FR[f, LAY["ships"] + 16 * i:LAY["ships"] + 16 * i + 16]) for f in range(NF)])
+    key_object(ob, [obj_m(FR[f, LAY["ships"] + 16 * i:LAY["ships"] + 16 * i + 16]) for f in range(NF)], CUTS)
 
 # camera: the film's lens as a vertical field of view on a 24 mm tall sensor, focus on what the shot is about
 cam_data = bpy.data.cameras.new("Film camera")
@@ -1572,22 +1609,23 @@ lens = 12.0 / np.tan(np.radians(fov) / 2)
 focus, fstop = np.zeros(NF), np.zeros(NF)
 chap = S["chapters"]
 for f in range(NF):
-    t = f / FPS
+    t = WT[f]
     cp = np.array(cam_ms[f].translation)
     bm = m3(FR[f, LAY["boat"]:LAY["boat"] + 16])
     s_ = shot[f]
     target = np.array((C4 @ bm @ Vector((0, 0.9, 0)).to_4d()).xyz)
     fs = 5.6
-    if s_ == 2:  # the tour: the part on the card
+    name_ = S["shots"][s_]["name"]
+    if name_ == "tour":  # the part on the card
         ch = next((c for c in chap if c["t"] <= t < c["end"]), None)
         if ch:
             target = np.array((C4 @ bm @ Vector(ch["anchor"]).to_4d()).xyz)
         fs = 4.0
-    elif s_ in (5, 6, 8):
+    elif name_ in ("threat", "eoir", "intercept"):
         target = b3(FR[f, LAY["drone"] + 13:LAY["drone"] + 16]) if FR[f, LAY["drone"]] > 0 else b3(I_PT)
-        fs = 16.0 if s_ == 6 else 8.0
-    elif s_ == 7:
-        target = np.array((C4 @ bm @ Vector((-4.0, 1.4, -0.55)).to_4d()).xyz)
+        fs = 16.0 if name_ == "eoir" else 8.0
+    elif name_ == "launch":
+        target = np.array((C4 @ bm @ Vector((-4.6, 1.36, -0.55)).to_4d()).xyz)
         fs = 4.0
     focus[f] = max(0.3, np.linalg.norm(target - cp))
     fstop[f] = fs
@@ -1680,7 +1718,7 @@ VOL_MATS = [bpy.data.materials[f"{k} volume"] for k in VOL_SPEC]
 
 
 def update_frame(f):
-    t = f / FPS
+    t = WT[f]  # world time
     # dicing is in screen pixels: through a narrow lens (the 0.8 deg EO/IR shot) 1 px means millimetre-sized ocean
     # micropolygons and tens of GB; keep the same world-space detail as a ~30 deg lens instead
     scene.cycles.dicing_rate = DICING * max(1.0, 30.0 / float(fov[f]))
@@ -1743,7 +1781,7 @@ def still(sp):
     d2 = fwd * math.cos(az) + Vector((-fwd.y, fwd.x)) * math.sin(az)
     aim = bm.translation + Vector((0, 0, sp.get("up", 0.8)))
     pos = aim + Vector((d2.x * math.cos(el), d2.y * math.cos(el), math.sin(el))) * sp["dist"]
-    pos.z = max(pos.z, float(sea_h(pos.x, -pos.y, f / FPS)) + 0.7)
+    pos.z = max(pos.z, float(sea_h(pos.x, -pos.y, WT[f])) + 0.7)
     q = (aim - pos).to_track_quat("-Z", "Y")
     scene.frame_set(f)
     for idb in (CAM, cam_data):

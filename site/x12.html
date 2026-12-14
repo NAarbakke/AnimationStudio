@@ -3,18 +3,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>X-12 Autonomous</title>
-<link rel="stylesheet" href="/src/shared/fonts/fonts.css">
+<link rel="stylesheet" href="/src/shared/fonts/fonts-hud.css">
 <style>
   :root {
     color-scheme: dark;
     --ink: #F4F1EA;
     --dim: #C9C3B6;
-    --amber: #FFB35C;
+    --accent: #A9CCD8;   /* cool steel: the film's accent, no orange */
     --red: #FF5A48;
     --cyan: #7FE3FF;
     --glass: rgba(5, 9, 14, .72);
-    --mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
-    --cond: 'Saira Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+    --mono: 'Share Tech Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    --cond: 'Chakra Petch', 'Arial Narrow', 'Roboto Condensed', sans-serif;
   }
   html, body { height: 100%; margin: 0; background: #000; color: var(--ink); overflow: hidden; }
   #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -24,37 +24,32 @@
 
   /* opening title */
   #intro { left: 5vw; bottom: 9vh; text-shadow: 0 2px 22px rgba(0,0,0,.5); }
-  #intro .kicker { font-family: var(--cond); font-weight: 600; font-size: clamp(14px, 1.25vw, 26px); letter-spacing: .32em; color: var(--amber); }
+  #intro .kicker { font-family: var(--cond); font-weight: 600; font-size: clamp(14px, 1.25vw, 26px); letter-spacing: .32em; color: var(--accent); }
   #intro h1 { margin: .15em 0 0; font-family: var(--cond); font-weight: 700; font-size: clamp(48px, 6.6vw, 140px); letter-spacing: .03em; line-height: .95; }
-  #intro .rule { width: 110px; height: 2px; margin-top: 18px; background: var(--amber); }
+  #intro .rule { width: 110px; height: 2px; margin-top: 18px; background: var(--accent); }
   #intro p { margin: 14px 0 0; font-family: var(--cond); font-weight: 600; font-size: clamp(20px, 2.1vw, 44px); letter-spacing: .05em; }
 
   /* component callout */
   #leader { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
-  #leader line { stroke: var(--amber); stroke-width: 1.6; }
-  #leader circle.dot { fill: var(--amber); }
-  #leader circle.ring { fill: none; stroke: var(--amber); stroke-width: 1.4; }
-  #card { left: 4.2vw; bottom: 8vh; width: min(34vw, 640px); padding: 26px 30px 26px; background: var(--glass); border-left: 3px solid var(--amber); backdrop-filter: blur(3px); }
-  #card .idx { font-family: var(--mono); font-size: clamp(11px, .8vw, 16px); letter-spacing: .18em; color: var(--dim); }
-  #card .grp { margin-top: 6px; font-family: var(--cond); font-weight: 600; font-size: clamp(13px, 1vw, 20px); letter-spacing: .3em; text-transform: uppercase; color: var(--amber); }
-  #card h2 { margin: 4px 0 14px; font-family: var(--cond); font-weight: 700; font-size: clamp(30px, 2.9vw, 60px); letter-spacing: .02em; line-height: 1; }
-  #card ul { margin: 0; padding: 0; list-style: none; }
-  #card li { font-family: var(--mono); font-size: clamp(12px, .95vw, 19px); line-height: 1.55; color: var(--ink); padding-left: 1.1em; position: relative; }
-  #card li::before { content: ''; position: absolute; left: 0; top: .72em; width: .5em; height: 1.5px; background: var(--amber); }
+  #leader line { stroke: var(--accent); stroke-width: 1.6; }
+  #leader circle.dot { fill: var(--accent); }
+  #leader circle.ring { fill: none; stroke: var(--accent); stroke-width: 1.4; }
+  #card { left: 4.2vw; bottom: 8vh; padding: 14px 26px 14px 22px; background: var(--glass); border-left: 3px solid var(--accent); backdrop-filter: blur(3px); }
+  #card h2 { margin: 0; font-family: var(--cond); font-weight: 600; font-size: clamp(24px, 2.2vw, 46px); letter-spacing: .14em; line-height: 1; text-transform: uppercase; white-space: nowrap; }
 
   /* sprint telemetry */
   #tele { left: 4.2vw; bottom: 8vh; font-family: var(--mono); }
   #tele .big { font-family: var(--cond); font-weight: 700; font-size: clamp(56px, 6vw, 128px); line-height: .9; letter-spacing: .01em; }
   #tele .big small { font-size: .38em; letter-spacing: .12em; color: var(--dim); margin-left: .2em; }
   #tele .row { margin-top: 10px; font-size: clamp(12px, .95vw, 19px); letter-spacing: .14em; color: var(--dim); }
-  #tele .row b { color: var(--amber); font-weight: 500; }
+  #tele .row b { color: var(--accent); font-weight: 500; }
 
   /* engagement HUD */
   #steps { top: 5vh; left: 50%; transform: translateX(-50%); display: flex; gap: 0; background: var(--glass); border: 1px solid rgba(244,241,234,.18); }
   #steps div { font-family: var(--cond); font-weight: 600; font-size: clamp(13px, 1.05vw, 22px); letter-spacing: .24em; padding: 9px 22px; color: rgba(244,241,234,.35); }
   #steps div + div { border-left: 1px solid rgba(244,241,234,.18); }
   #steps div.done { color: var(--ink); }
-  #steps div.on { color: #08090c; background: var(--amber); }
+  #steps div.on { color: #08090c; background: var(--accent); }
   #steps div.kill { color: #08090c; background: var(--cyan); }
   #scope { top: 4vh; right: 3vw; width: min(19vw, 340px); }
   #scope svg { display: block; width: 100%; height: auto; }
@@ -65,12 +60,12 @@
   #scope .own { fill: var(--cyan); }
   #scope .friend { fill: #9fd3ff; }
   #scope .hostile { fill: var(--red); }
-  #scope .msl { fill: var(--amber); }
+  #scope .msl { fill: var(--accent); }
   #box { width: 64px; height: 64px; margin: -32px 0 0 -32px; left: 0; top: 0; }
   #box svg { position: absolute; inset: 0; overflow: visible; }
-  #box path { fill: none; stroke: var(--amber); stroke-width: 2.4; }
+  #box path { fill: none; stroke: var(--accent); stroke-width: 2.4; }
   #box.hostile path { stroke: var(--red); }
-  #box .lbl { position: absolute; left: 78px; top: -6px; white-space: nowrap; font-family: var(--mono); font-size: clamp(12px, .9vw, 18px); letter-spacing: .1em; color: var(--amber); text-shadow: 0 1px 6px rgba(0,0,0,.8); }
+  #box .lbl { position: absolute; left: 78px; top: -6px; white-space: nowrap; font-family: var(--mono); font-size: clamp(12px, .9vw, 18px); letter-spacing: .1em; color: var(--accent); text-shadow: 0 1px 6px rgba(0,0,0,.8); }
   #box.hostile .lbl { color: var(--red); }
   #box .lbl span { display: block; color: var(--ink); opacity: .85; }
   #alert { left: 4.2vw; bottom: 8vh; padding: 18px 24px; background: var(--glass); border-left: 3px solid var(--red); font-family: var(--mono); font-size: clamp(12px, .95vw, 19px); line-height: 1.6; letter-spacing: .08em; }
@@ -87,9 +82,9 @@
 
   /* end card */
   #end { inset: 0; display: grid; place-content: center; text-align: center; background: radial-gradient(ellipse at center, rgba(3,6,10,.55), rgba(3,6,10,.15) 70%); }
-  #end .kicker { font-family: var(--cond); font-weight: 600; font-size: clamp(14px, 1.2vw, 24px); letter-spacing: .34em; color: var(--amber); }
+  #end .kicker { font-family: var(--cond); font-weight: 600; font-size: clamp(14px, 1.2vw, 24px); letter-spacing: .34em; color: var(--accent); }
   #end h1 { margin: .12em 0 0; font-family: var(--cond); font-weight: 700; font-size: clamp(56px, 7.4vw, 160px); letter-spacing: .03em; line-height: .95; }
-  #end .rule { width: 120px; height: 2px; margin: 20px auto 0; background: var(--amber); }
+  #end .rule { width: 120px; height: 2px; margin: 20px auto 0; background: var(--accent); }
   #end p { margin: 18px 0 0; font-family: var(--cond); font-weight: 600; font-size: clamp(20px, 2.2vw, 46px); letter-spacing: .14em; }
   #end small { display: block; margin-top: 26px; font-family: var(--mono); font-size: clamp(11px, .8vw, 16px); letter-spacing: .14em; color: var(--dim); }
 
@@ -100,10 +95,10 @@
   .labs a + a { border-left: 1px solid rgba(244, 241, 234, .28); }
   .labs a:hover { color: var(--ink); }
   .labs a[aria-current="page"] { background: var(--ink); color: #05080e; }
-  .labs a:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .labs a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 
-<canvas id="c" aria-label="3D film of the X-12 Autonomous uncrewed boat riding rough seas in a Norwegian fjord, a tour of its sensors and launchers, and the interception of a drone"></canvas>
+<canvas id="c" aria-label="3D film of the X-12 Autonomous uncrewed boat riding rough seas in a Norwegian fjord, a pan round its sensors and launchers, and the interception of a drone"></canvas>
 <div id="err" hidden>WebGL is not available in this browser, so the film cannot render.</div>
 
 <div class="fx" id="intro">
@@ -114,7 +109,7 @@
 </div>
 
 <svg id="leader" aria-hidden="true"><line id="ln"/><circle class="ring" id="lr" r="11"/><circle class="dot" id="ld" r="4"/></svg>
-<div class="fx" id="card"><div class="idx" id="cidx"></div><div class="grp" id="cgrp"></div><h2 id="ctitle"></h2><ul id="clist"></ul></div>
+<div class="fx" id="card"><h2 id="ctitle"></h2></div>
 
 <div class="fx" id="tele">
   <div class="big"><span id="kn">0</span><small>KN</small></div>
@@ -153,7 +148,7 @@
   <h1>X-12 AUTONOMOUS</h1>
   <div class="rule"></div>
   <p>DETECT · DECIDE · DEFEND</p>
-  <small>Goldfish X12 hull · notional mission fit · concept visualisation</small>
+  <small>X-12 compact · notional mission fit · concept visualisation</small>
 </div>
 <div id="fade"></div>
 <nav class="labs" aria-label="Labs" id="labs" hidden><a href="index.html">Launch</a><a href="engine.html">Liquid engine</a><a href="srm.html">Solid motor</a><a href="math.html">The maths</a><a href="conops.html">Burevestnik</a><a href="drone.html">Razorbill</a><a href="x12.html" aria-current="page">X-12</a></nav>

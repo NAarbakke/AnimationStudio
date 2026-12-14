@@ -22,7 +22,7 @@
     "video:teaser:figure": "node video/teaser/finish.js figure",
     "video:skyfall": "node video/skyfall/export.js",
     "video:skyfall:field": "node video/skyfall/field/bake.js && node blender/run.js razorbill/skyfall_field.py && node video/skyfall/field/finish.js",
-    "video:x12": "node video/render.js x12.html?film -d 78 --scale 1.5 -o video/out/x12-autonomous.mp4",
+    "video:x12": "node video/render.js x12.html?film -d 50.9 --scale 1.5 -o video/out/x12-autonomous.mp4",
     "video:x12:bake": "node video/x12/assets.js && node video/x12/bake.js",
     "video:x12:blender": "node blender/run.js x12/x12_film.py",
     "video:x12:finish": "node video/x12/finish.js",

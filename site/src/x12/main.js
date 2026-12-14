@@ -2,15 +2,32 @@
 // of its hull and mission fit, a sprint toward an escort group, and the detection and interception of a one-way attack drone.
 // World units are metres, +y up. The fjord runs along +x; the boat model has +x to the bow, +z to starboard, waterline at y = 0.
 // Everything is a pure function of film time t, so any frame renders on its own
-// (x12.html?film for video/render.js, ?t=40 to preview from a given second; space pauses, arrows skip).
-// Model: site/public/models/x12-autonomous.glb, copied from SystemsAnalysisTool (goldfish-x12/build.py -- --autonomous).
+// (x12.html?film for video/render.js, ?t=40 to preview from a given second of the film; space pauses, arrows skip).
+// Model: site/public/models/x12-compact.glb, the compact X-12 exported by blender/x12/new_model/export_film.py.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createStage, lin, NOISE } from '../shared/stage';
+import { finish } from '../shared/finish';
 import { G, WAVES, seaH } from './sea';
 import { simulate, SMITH } from './dynamics';
 
-const DUR = 78, DEG = Math.PI / 180;
+const DUR = 78, DEG = Math.PI / 180; // the world's timeline: everything below is a function of world time
+// The film is an edit of that timeline: these stretches of world time [from, to] (s), played back to back with cuts between.
+const EDIT = [
+  [0.6, 6.4],    // aerial, the title
+  [28.0, 53.6],  // one take: the pan round the boat, then it powers up to 90 kn with the camera chasing alongside
+  [53.8, 56.9],  // the threat
+  [57.3, 60.3],  // through the EO/IR camera
+  [60.6, 63.6],  // launch
+  [63.8, 68.2],  // intercept
+  [70.6, 76.6],  // on to the escorts, the end card
+];
+const FILM_DUR = EDIT.reduce((s, [a, b]) => s + b - a, 0);
+/** World time at film time tf. */
+function worldAt(tf) {
+  for (const [a, b] of EDIT) { if (tf < b - a) return a + tf; tf -= b - a; }
+  const [, b] = EDIT[EDIT.length - 1]; return b;
+}
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const sstep = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const mix = (a, b, u) => a + (b - a) * u;
@@ -98,7 +115,12 @@ function terrainH(x, z) {
 
 // ---------- boat track: commanded speed and heading; speed, heave, pitch and roll come from the dynamics (dynamics.js) ----------
 const X0 = -760;
-const SPEED = w => w < 4 ? 16 : w < 10 ? mix(16, 7, sstep(4, 10, w)) : w < 46 ? 7 : w < 69 ? mix(7, 23.5, sstep(46, 51.5, w)) : mix(23.5, 15, sstep(69, 76, w));
+const KN = 1 / 1.944, V_MAX = 90 * KN;                // top speed, 90 kn
+// the sprint is commanded a little over the top speed: airborne off the crests the drives lose the water, and the boat
+// averages V_MAX through the landings (the readout never shows more)
+const V_SPRINT = 96 * KN;
+const SPEED = w => w < 4 ? 16 : w < 10 ? mix(16, 7, sstep(4, 10, w)) : w < 46 ? 7 : w < 56 ? mix(7, V_SPRINT, sstep(46, 50.2, w))
+  : w < 69 ? mix(V_SPRINT, 23.5, sstep(56, 60, w)) : mix(23.5, 15, sstep(69, 76, w));
 const DW = 1 / 60, NP = Math.ceil((DUR + 2) / DW) + 2;
 const BOAT = (() => {
   const track = (s, w) => { const x = X0 + s; return { x, z: BOAT_Z(x), yaw: Math.atan2(BOAT_Z(x + 0.5) - BOAT_Z(x - 0.5), 1) + 0.025 * Math.sin(0.6 * w) + 0.012 * Math.sin(1.7 * w + 1) }; };
@@ -511,7 +533,13 @@ function emitLandings(w) {
 // ---------- boat ----------
 const BOATG = { root: new THREE.Group(), parts: {}, hi: {}, nav: null, gim: null, gimB: null, launchers: {} };
 BOATG.root.matrixAutoUpdate = false; scene.add(BOATG.root);
-const HI_COL = lin(0xffb35c);
+const HI_COL = lin(0x9fd2e6); // cool steel, as the page's accent
+const boatFinishes = new Map([
+  ['Basalt ceramic', 'paint'], ['Slate panels', 'paint'], ['Graphite shell', 'paint'], ['Night graphite', 'paint'], ['Charcoal trim', 'paint'],
+  ['Graphite non-slip', 'matte'], ['Grey wear pads', 'matte'],
+  ['316 polished', 'metal'], ['Anodised aluminium', 'metal'], ['Parkerised hardware', 'metal'],
+  ['Black Hypalon', 'rubber'], ['Rubbing strake', 'rubber'], ['Nitrile', 'rubber'],
+]);
 function addHighlight(mat, u) {
   mat.onBeforeCompile = s => {
     s.uniforms.uHi = u;
@@ -547,66 +575,46 @@ function splitMeshes(node, toLocal, test) {
   return out;
 }
 const GROUPS = {
-  hull: ['Hull', 'Tube collar', 'Foredeck', 'Aft deck', 'Cockpit'],
-  prop: ['Outboard (port)', 'Outboard (centre)', 'Outboard (starboard)', 'Engine bracket'],
-  mast: ['Sensor mast', 'Surveillance radar arrays', 'Navigation radar'],
-  percep: ['Lidar units', 'Panoramic cameras', 'Bow sensor pod'],
-  eoir: ['EO/IR gimbal'],
-  auto: ['Mission electronics bay', 'SATCOM terminal', 'Comms and GNSS antennas'],
+  hull: ['Hull', 'Tube collar', 'Foredeck'],
+  mast: ['Sensor mast', 'Surveillance radar', 'Lidar units'],
+  rws: ['Remote weapon station'],
+  eoir: ['EO/IR turret'],
+  auto: ['Mission pod', 'Comms antennas'],
   ad: ['Launcher deck', 'Air defence launcher (port)', 'Air defence launcher (starboard)'],
 };
 const LAUNCH = { port: { sz: -1 }, starboard: { sz: 1 } };
-const boatLoad = new GLTFLoader().loadAsync('/models/x12-autonomous.glb').then(gltf => {
+const GIM = V3(); // the EO/IR head's pivot in the boat
+const boatLoad = new GLTFLoader().loadAsync('/models/x12-compact.glb').then(gltf => {
   const model = gltf.scene; BOATG.root.add(model); model.updateMatrixWorld(true); BOATG.model = model;
   // one highlight uniform per part, materials cloned so each part can glow on its own
   for (const node of [...model.children]) {
     const label = node.userData.label || node.name; BOATG.parts[label] = node;
     const u = BOATG.hi[label] = { value: 0 };
-    node.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); addHighlight(o.material, u); o.castShadow = o.receiveShadow = true; } });
+    node.traverse(o => {
+      if (!o.isMesh) return;
+      const mat = o.material = o.material.clone();
+      addHighlight(mat, u);
+      const kind = boatFinishes.get(mat.name);
+      if (kind) finish(mat, kind, 1.2);
+      o.castShadow = o.receiveShadow = true;
+    });
   }
   // beam of the tube collar along the hull, for the water shader's hull cut-out and the waterline foam
   {
-    const beam = beamTex.image.data; beam.fill(0);
-    BOATG.parts['Tube collar'].traverse(o => { if (!o.isMesh) return; const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = Math.abs(P.getZ(i)); if (y > 0.75) continue; const b = clamp(Math.floor((x + 6.2) / 12.4 * 128), 0, 127); beam[b] = Math.max(beam[b], z); } });
-    BOATG.parts['Hull'].traverse(o => { if (!o.isMesh) return; const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const b = clamp(Math.floor((P.getX(i) + 6.2) / 12.4 * 128), 0, 127); beam[b] = Math.max(beam[b], Math.abs(P.getZ(i))); } });
+    const beam = beamTex.image.data; beam.fill(0); const p = V3(), m = new THREE.Matrix4(), inv = new THREE.Matrix4();
+    model.updateMatrixWorld(true); inv.copy(model.matrixWorld).invert();
+    const scan = (part, test) => BOATG.parts[part].traverse(o => { if (!o.isMesh) return; m.multiplyMatrices(inv, o.matrixWorld); const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { p.fromBufferAttribute(P, i).applyMatrix4(m); if (!test(p)) continue; const b = clamp(Math.floor((p.x + 6.2) / 12.4 * 128), 0, 127); beam[b] = Math.max(beam[b], Math.abs(p.z)); } });
+    scan('Tube collar', q => q.y <= 0.75); scan('Hull', () => true);
     const sm = Float32Array.from(beam); for (let i = 0; i < 128; i++) beam[i] = Math.max(sm[i], 0.5 * (sm[Math.max(0, i - 1)] + sm[Math.min(127, i + 1)])) - 0.08;
     beamTex.needsUpdate = true;
   }
-  // navigation radar turns about its pedestal
-  {
-    const node = BOATG.parts['Navigation radar'], box = new THREE.Box3().setFromObject(node), c = box.getCenter(V3());
-    const piv = new THREE.Group(); piv.position.set(c.x, 0, c.z); model.add(piv); piv.updateMatrixWorld(true); piv.attach(node); BOATG.nav = piv; piv.name = 'rig_nav';
-  }
-  // EO/IR gimbal: the ball and its windows turn; the bracket and yoke stay on the mast
-  {
-    const node = BOATG.parts['EO/IR gimbal'], u = BOATG.hi['EO/IR gimbal'];
-    const C = V3(0, 1.29, 0), [fixed, ball] = splitMeshes(node, new THREE.Matrix4(), (mesh, p) => mesh.material.name === 'Sensor window' || p.distanceTo(C) < 0.165);
-    model.remove(node);
-    const g = new THREE.Group(); model.add(g); fixed.forEach(({ geometry, material }) => { const m = new THREE.Mesh(geometry, material); m.castShadow = m.receiveShadow = true; g.add(m); });
-    const piv = new THREE.Group(); piv.position.copy(C); g.add(piv);
-    const tilt = new THREE.Group(); piv.add(tilt);
-    ball.forEach(({ geometry, material }) => { geometry.translate(-C.x, -C.y, -C.z); const m = new THREE.Mesh(geometry, material); m.castShadow = true; tilt.add(m); });
-    BOATG.parts['EO/IR gimbal'] = g; BOATG.gim = piv; BOATG.gimT = tilt; void u;
-    g.name = 'EO/IR gimbal'; piv.name = 'rig_gim'; tilt.name = 'rig_gim_tilt';
-  }
-  // launchers: rebuilt as train (vertical axis) and elevation (trunnion) stages, numbers from build.py
+  // the rigs come with the model, at rest pointing at the bow: EO/IR head, launchers (stowed splayed and raised)
+  BOATG.gim = model.getObjectByName('rig_gim'); BOATG.gimT = model.getObjectByName('rig_gim_tilt'); GIM.copy(BOATG.gim.position);
   for (const [name, L] of Object.entries(LAUNCH)) {
-    const label = `Air defence launcher (${name})`, node = BOATG.parts[label];
-    const box = new THREE.Box3().setFromObject(node);
-    const ox = -4.0, oz = L.sz * 0.55, base = box.min.y, H = 0.72, EL = 20 * DEG, TRAIN = -L.sz * 15 * DEG;
-    const toLocal = new THREE.Matrix4().makeRotationY(-TRAIN).multiply(new THREE.Matrix4().makeTranslation(-ox, -base, -oz));
-    const packMats = new Set(['Canister', 'Canister cap', 'Dark trim', 'Sensor window']);
-    const [turn, pack] = splitMeshes(node, toLocal, (mesh, p) => packMats.has(mesh.material.name) || Math.abs(p.z) > 0.27);
-    model.remove(node);
-    const root = new THREE.Group(); root.position.set(ox, base, oz); model.add(root);
-    const train = new THREE.Group(); train.rotation.y = TRAIN; root.add(train);
-    const elev = new THREE.Group(); elev.position.set(0, H, 0); elev.rotation.z = EL; train.add(elev);
-    const unEl = new THREE.Matrix4().makeRotationZ(-EL).multiply(new THREE.Matrix4().makeTranslation(0, -H, 0));
-    turn.forEach(({ geometry, material }) => { const m = new THREE.Mesh(geometry, material); m.castShadow = m.receiveShadow = true; train.add(m); });
-    pack.forEach(({ geometry, material }) => { geometry.applyMatrix4(unEl); const m = new THREE.Mesh(geometry, material); m.castShadow = m.receiveShadow = true; elev.add(m); });
-    Object.assign(L, { root, train, elev, TRAIN, EL });
-    root.name = label; train.name = `rig_${name}_train`; elev.name = `rig_${name}_elev`;
-    BOATG.parts[label] = root;
+    const train = model.getObjectByName(`rig_${name}_train`), elev = model.getObjectByName(`rig_${name}_elev`);
+    const TRAIN = -L.sz * 15 * DEG, EL = 20 * DEG;
+    train.rotation.y = TRAIN; elev.rotation.z = EL;
+    Object.assign(L, { root: train, train, elev, TRAIN, EL });
   }
 });
 
@@ -718,7 +726,7 @@ function poseRig(w, S) {
   }
   if (BOATG.gim) {
     _inv.copy(S.m).invert(); const tgt = w < 64.9 ? droneAt(w, _lp) : _lp.copy(I_PT);
-    tgt.applyMatrix4(_inv).sub(V3(0, 1.29, 0));
+    tgt.applyMatrix4(_inv).sub(GIM);
     const scan = 0.9 * Math.sin(w * 0.35), track = sstep(T_DET - 0.6, T_TRK, w);
     BOATG.gim.rotation.y = angLerp(scan, Math.atan2(-tgt.z, tgt.x), track);
     BOATG.gimT.rotation.z = mix(-0.08 + 0.05 * Math.sin(w * 0.5), Math.atan2(tgt.y, Math.hypot(tgt.x, tgt.z)), track);
@@ -816,91 +824,82 @@ function emitFx(w) {
 
 // ---------- camera ----------
 const shake = (t, a) => V3(Math.sin(t * 13.7) + 0.5 * Math.sin(t * 31.3 + 1), Math.sin(t * 17.3 + 2) + 0.5 * Math.sin(t * 27.7), Math.sin(t * 11.1 + 4)).multiplyScalar(a);
-// the tour: camera and aim in the boat's level frame (x to the bow, z to starboard), lens
+// the tour: one unbroken pan round the boat, bow first, then down the port side to the stern, aiming along it at each part
+// as it comes round. Keys: t, azimuth from the bow (deg, + to starboard), distance, height, aim in the boat's level frame
+// (x to the bow, z to starboard), lens.
 const TOUR = [
-  [13.0, 7.5, 1.9, 9.5, 0.2, 0.3, 0, 40], [15.6, -1.5, 1.7, 8.2, -0.8, 0.25, 0, 40],
-  [18.0, -11.5, 1.8, 4.8, -5.8, 0.45, 0, 34], [20.6, -10.8, 2.6, -2.8, -5.8, 0.45, 0, 32],
-  [22.8, 2.8, 3.8, 6.2, -0.7, 2.35, 0, 34], [25.1, -4.0, 4.1, 5.6, -0.7, 2.5, 0, 32],
-  [27.4, 0.9, 3.6, 2.8, -0.7, 2.6, 0, 34], [29.8, 7.8, 2.9, 2.9, 4.1, 0.9, 0, 36],
-  [32.0, 2.4, 1.65, 1.9, 0, 1.3, 0, 30], [34.2, 2.0, 1.25, -1.7, 0, 1.3, 0, 30],
-  [36.4, -0.8, 2.4, -4.0, -1.2, 0.85, 0, 36], [38.8, -3.4, 3.3, -3.2, -1.2, 1.5, 0, 38],
-  [41.0, -2.0, 2.9, 3.6, -3.9, 1.1, 0, 34], [43.6, -7.2, 2.7, 2.6, -3.9, 1.2, 0, 34],
-  [46.0, -15, 2.6, 4.0, -1, 1.0, 0, 40],
+  [28.0, 64, 13.0, 3.0, 1.2, 0.9, 0, 36],
+  [29.1, 48, 12.0, 3.0, 1.8, 0.9, 0, 36],    // hull, from the starboard bow
+  [31.3, 18, 10.0, 2.8, 3.6, 1.2, 0, 34],    // weapon station
+  [33.5, -12, 9.5, 2.7, 0.8, 1.5, 0, 34],    // EO/IR, from ahead
+  [35.8, -45, 10.0, 3.6, -0.6, 2.2, 0, 34],  // mast
+  [38.1, -82, 10.5, 2.8, -2.6, 1.0, 0, 34],  // mission pod, port beam
+  [40.4, -120, 10.5, 3.0, -4.4, 1.2, 0, 34], // launchers, port quarter
+  [42.8, -163, 10.5, 1.8, -5.6, 0.4, 0, 34], // stern drives, low astern
+  [44.4, -188, 12.0, 2.2, -3.5, 0.8, 0, 38],
+  [46.0, -195, 15.5, 2.6, -1.0, 1.0, 0, 40], // settled on the starboard quarter as it powers up
 ];
+const TOUR_END = TOUR[TOUR.length - 1][0];
+/** The tour camera at time t: [camera x, y, z, aim x, y, z, lens] in the boat's level frame. */
+function tourCam(t) {
+  const [az, R, H, lx, ly, lz, fov] = keyed(TOUR, t), a = az * DEG;
+  return [R * Math.cos(a), H, R * Math.sin(a), lx, ly, lz, fov];
+}
+// a card for each part as the pan brings it round: just what it is, its leader on the part
 const CHAPTERS = [
-  { t: 13.0, end: 18.0, g: 'hull', grp: 'Hull and decks', title: 'Goldfish X12 hull', anchor: [2.2, 0.35, 1.55],
-    lines: ['Four-step deep-V planing hull', 'GRP/CRP vacuum-infused sandwich', '12.45 m LOA · 3.6 m beam · Category B offshore', 'Non-skid deck in place of the crewed hardtop and seats'] },
-  { t: 18.0, end: 22.8, g: 'prop', grp: 'Propulsion', title: 'Triple 500 hp outboards', anchor: [-6.0, 0.9, 0.75],
-    lines: ['Supercharged V8s, 1,500 hp combined', 'Sprint at 45 kn, on a hull proven beyond 50', '1,000 l fuel for long patrols'] },
-  { t: 22.8, end: 27.4, g: 'mast', grp: 'Sensor mast', title: '360° radar coverage', anchor: [-0.3, 2.3, 0.35],
-    lines: ['Four fixed phased-array faces for air and surface search', 'Rotating navigation radar for collision avoidance', 'Faceted, radar-absorbent composite mast'] },
-  { t: 27.4, end: 32.0, g: 'percep', grp: 'Perception', title: 'Lidar and panoramic vision', anchor: [-0.36, 2.88, 0.07], anchor2: [29.0, 4.4, 0.88, 0.0],
-    lines: ['Mast-head 360° lidar and four corner solid-state units', 'Four day / low-light cameras for the remote operator', 'Bow pod: forward lidar and camera for close quarters'] },
-  { t: 32.0, end: 36.4, g: 'eoir', grp: 'Identification', title: 'Stabilised EO/IR turret', anchor: [0.12, 1.29, 0],
-    lines: ['Electro-optical and infrared imaging', 'Holds a track through sea state and spray', 'Confirms what the radar has found'] },
-  { t: 36.4, end: 41.0, g: 'auto', grp: 'Autonomy and links', title: 'Mission electronics bay', anchor: [-1.62, 0.85, 0],
-    lines: ['Autonomy computers, power and networking', 'SATCOM for beyond-line-of-sight command and video', 'VHF / AIS, mesh datalink and dual GNSS heading'] },
-  { t: 41.0, end: 46.0, g: 'ad', grp: 'Air defence', title: 'Two trainable launchers', anchor: [-4.0, 1.45, 0.55],
-    lines: ['Eight ready short-range interceptors', 'Cued directly by the surveillance radar', 'Human authorisation in the loop for every engagement'] },
+  { t: 28.0, end: 30.1, g: 'hull', title: 'X-12 hull', anchor: [2.2, 0.35, 1.7] },
+  { t: 30.1, end: 32.4, g: 'rws', title: 'Remote weapon station', anchor: [3.8, 1.3, 0] },
+  { t: 32.4, end: 34.7, g: 'eoir', title: 'EO/IR camera', anchor: [0.84, 1.47, 0] },
+  { t: 34.7, end: 37.0, g: 'mast', title: 'Radar and lidar mast', anchor: [-0.7, 2.5, -0.5] },
+  { t: 37.0, end: 39.3, g: 'auto', title: 'Mission pod', anchor: [-2.6, 0.95, -0.8] },
+  { t: 39.3, end: 41.7, g: 'ad', title: 'Air defence launchers', anchor: [-4.6, 1.5, -0.55] },
 ];
 const SHOTS = [
-  { t: 0, f(t) { // aerial over the fjord, the boat running up it under the title
+  { t: 0, name: 'aerial', f(t) { // aerial over the fjord, the boat running up it under the title
     const u = t / 7;
     boatAt(t, Bc);
     camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, mix(-150, -70, u)).addScaledVector(Bc.Rh, mix(70, 38, u)).add(_v.set(0, mix(46, 22, u), 0));
     camera.lookAt(_d.copy(Bc.pos).addScaledVector(Bc.Fh, mix(260, 160, u)).addScaledVector(Bc.Rh, mix(-235, -150, u)).add(_v.set(0, mix(4, 0, u), 0)));
     camera.fov = 36; return [Bc.pos, 18];
   } },
-  { t: 7, f(t) { // low on the water: it charges past and settles to cruise
-    const base = boatAt(11.6, {}).pos, cx = base.x + 3, cz = base.z + 13;
-    camera.position.set(cx, seaH(cx, cz, t) * 0.6 + 1.5, cz);
-    boatAt(t, Bc);
-    camera.lookAt(_v.copy(Bc.pos).add(V3(0, 0.9, 0)));
-    camera.fov = mix(26, 44, sstep(7, 12.5, t)); return [Bc.pos, 9];
-  } },
-  { t: 13, f(t) { // the tour
-    const [cx, cy, cz, lx, ly, lz, fov] = keyed(TOUR, t);
+  { t: 28, name: 'tour', f(t) { // the tour
+    const [cx, cy, cz, lx, ly, lz, fov] = tourCam(t);
     camBoat(t, Bc, 0.35, 0.5);
     camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, cx).addScaledVector(Bc.Rh, cz).add(_v.set(0, cy, 0));
     camera.lookAt(_d.copy(Bc.pos).addScaledVector(Bc.Fh, lx).addScaledVector(Bc.Rh, lz).add(_v.set(0, ly, 0)));
     camera.fov = fov; return [Bc.pos, 8.5];
   } },
-  { t: 46, f(t) { // power up: the camera lets it go
-    camBoat(46, Bc, 0.35, 0.5);
-    const [cx, cy, cz] = keyed(TOUR, 46), drift = 7 * (t - 46) - 1.2 * (t - 46) ** 2 * 0.5;
-    camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, cx + Math.max(drift, 0)).addScaledVector(Bc.Rh, cz).add(_v.set(0, cy, 0));
-    camBoat(t, Bc, 1, 0.2);
-    camera.lookAt(_d.copy(Bc.pos).add(V3(0, 1.1, 0)));
-    camera.fov = mix(40, 30, sstep(46, 49.5, t)); return [Bc.pos, 9];
+  { t: 46, name: 'sprint', f(t) { // the same take: it powers up to 90 kn, pulls away, and the camera runs up alongside to starboard
+    const [cx, cy, cz, lx, ly, lz, fov] = tourCam(TOUR_END), v = clamp((t - 46) / 6, 0, 1), u = ease(clamp((t - 46) / 5.5, 0, 1));
+    camBoat(t, Bc, 0.2, mix(0.5, 0, u));
+    const lag = 10 * Math.sin(Math.PI * v) ** 2, ox = mix(cx, 2, u) - lag - 1.2 * Math.max(0, t - 51.5);
+    camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, ox).addScaledVector(Bc.Rh, mix(cz, 22, u)).add(_v.set(0, mix(cy, 6, u), 0))
+      .add(shake(t, (0.05 + 0.09 * Math.min(Bc.hit, 2)) * u));
+    camera.lookAt(_d.copy(Bc.pos).addScaledVector(Bc.Fh, mix(lx, 1.5, u)).addScaledVector(Bc.Rh, mix(lz, 0, u)).add(_v.set(0, mix(ly, 0.8, u), 0)));
+    camera.fov = mix(fov, 30, u); return [Bc.pos, 9];
   } },
-  { t: 49.4, f(t) { // alongside at speed, from a chase helicopter
-    camBoat(t, Bc, 0.2); const u = (t - 49.4) / 4.2;
-    camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, mix(8, 2, u)).addScaledVector(Bc.Rh, -24).add(_v.set(0, mix(5.5, 7.5, u), 0)).add(shake(t, 0.05 + 0.09 * Math.min(Bc.hit, 2)));
-    camera.lookAt(_d.copy(Bc.pos).addScaledVector(Bc.Fh, 1.5).add(V3(0, 0.8, 0)));
-    camera.fov = 30; return [Bc.pos, 9];
-  } },
-  { t: 53.6, f(t) { // the threat, low over the side fjord
+  { t: 53.6, name: 'threat', f(t) { // the threat, low over the side fjord
     const D = droneAt(t, _pa), u = (t - 53.6) / 3.6;
     camera.position.copy(D).addScaledVector(DIR_IN, mix(-11, -8, u)).addScaledVector(SIDE3, mix(5, 3.2, u)).add(_v.set(0, mix(-1.4, 1.6, u), 0));
     camera.lookAt(_d.copy(D).addScaledVector(DIR_IN, 22));
     camera.fov = 38; return [D, 6];
   } },
-  { t: 57.2, eoir: true, f(t) { // through the gimbal: the boat's own view of the drone
-    boatAt(t, Bc); const g = toWorld(Bc, 0.15, 1.29, 0, _pa), D = droneAt(t, _pb);
+  { t: 57.2, name: 'eoir', eoir: true, f(t) { // through the gimbal: the boat's own view of the drone
+    boatAt(t, Bc); const g = toWorld(Bc, GIM.x + 0.35, GIM.y, 0, _pa), D = droneAt(t, _pb);
     camera.position.copy(g);
     camera.lookAt(_d.copy(D).add(shake(t * 0.6, 0.0008 * g.distanceTo(D))));
     camera.fov = 0.8; return [Bc.pos, 9];
   } },
-  { t: 60.3, f(t) { // the launcher on the port quarter: it fires
+  { t: 60.3, name: 'launch', f(t) { // the launcher on the port quarter: it fires
     boatAt(t, Bc, 0.6);
-    camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, 1.2).addScaledVector(Bc.Rh, -7.2).add(_v.set(0, 2.3, 0));
-    const look = toWorld(Bc, -4.0, 1.3, -0.55, _pa);
+    camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, 0.6).addScaledVector(Bc.Rh, -7.2).add(_v.set(0, 2.3, 0));
+    const look = toWorld(Bc, -4.6, 1.36, -0.55, _pa);
     look.y += 1.6 * sstep(T_L + 0.1, T_L + 1.6, t);
     camera.lookAt(look);
     if (t > T_L) camera.position.add(shake(t, 0.07 * Math.exp(-(t - T_L) * 2.5)));
     camera.fov = mix(40, 50, sstep(T_L, T_L + 1.5, t)); return [Bc.pos, 9];
   } },
-  { t: 63.6, f(t) { // the intercept: from behind the drone, out over the main fjord, the interceptor coming head-on
+  { t: 63.6, name: 'intercept', f(t) { // the intercept: from behind the drone, out over the main fjord, the interceptor coming head-on
     boatAt(63.6, Bc);
     const c = _pa.copy(I_PT).addScaledVector(DIR_IN, -mix(120, 135, (t - 63.6) / 5)).addScaledVector(SIDE3, -26).setY(I_PT.y + 4);
     camera.position.copy(c).add(t > T_I ? shake(t, 0.12 * Math.exp(-(t - T_I) * 2)) : _v.set(0, 0, 0));
@@ -908,7 +907,7 @@ const SHOTS = [
     camera.lookAt(aim);
     camera.fov = mix(15, 34, sstep(T_I + 0.15, T_I + 2.2, t)); return [Bc.pos, 9];
   } },
-  { t: 68.6, f(t) { // on to the escorts: low behind the boat, rising to the wide
+  { t: 68.6, name: 'escorts', f(t) { // on to the escorts: low behind the boat, rising to the wide
     const u = ease((t - 68.6) / 9);
     camBoat(t, Bc, 0.3);
     camera.position.copy(Bc.pos).addScaledVector(Bc.Fh, mix(-16, -60, u)).addScaledVector(Bc.Rh, mix(5, 30, u)).add(_v.set(0, mix(2.2, 70, u), 0));
@@ -923,35 +922,33 @@ const $ = id => document.getElementById(id);
 const toScreen = (p, out = {}) => { _v.copy(p).project(camera); const [w, h] = st.size(); out.x = (_v.x * 0.5 + 0.5) * w; out.y = (-_v.y * 0.5 + 0.5) * h; out.on = _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1; return out; };
 let chapterShown = -1;
 const BLIPS = $('blips');
-function overlays(t, w) {
+function overlays(t, w, tf) {
   const [W_, H_] = st.size();
-  $('fade').style.opacity = String(Math.max(1 - sstep(0, 1.2, t), sstep(DUR - 1.2, DUR - 0.1, t)));
+  $('fade').style.opacity = String(Math.max(1 - sstep(0, 1.0, tf), sstep(FILM_DUR - 1.0, FILM_DUR - 0.1, tf)));
   $('intro').style.opacity = String(sstep(1.0, 1.8, t) * (1 - sstep(5.6, 6.6, t)));
   // the component card follows the chapter, its leader the part on screen
   const ci = CHAPTERS.findIndex(c => t >= c.t && t < c.end), ch = CHAPTERS[ci];
   for (const [g, labels] of Object.entries(GROUPS)) {
-    const on = ch && ch.g === g ? sstep(ch.t + 0.3, ch.t + 1.0, t) * (1 - sstep(ch.end - 0.8, ch.end - 0.1, t)) : 0;
+    const on = ch && ch.g === g ? sstep(ch.t + 0.1, ch.t + 0.5, t) * (1 - sstep(ch.end - 0.4, ch.end - 0.05, t)) : 0;
     labels.forEach(l => { if (BOATG.hi[l]) BOATG.hi[l].value = on * (0.24 + 0.06 * Math.sin(t * 4)); });
   }
   if (ch) {
     if (ci !== chapterShown) {
       chapterShown = ci;
-      $('cidx').textContent = `${String(ci + 1).padStart(2, '0')} / ${String(CHAPTERS.length).padStart(2, '0')}`;
-      $('cgrp').textContent = ch.grp; $('ctitle').textContent = ch.title;
-      $('clist').innerHTML = ch.lines.map(l => `<li>${l}</li>`).join('');
+      $('ctitle').textContent = ch.title;
     }
-    const a = sstep(ch.t + 0.4, ch.t + 1.1, t) * (1 - sstep(ch.end - 0.7, ch.end - 0.1, t));
+    const a = sstep(ch.t + 0.15, ch.t + 0.5, t) * (1 - sstep(ch.end - 0.4, ch.end - 0.05, t));
     $('card').style.opacity = String(a); $('card').style.transform = `translateY(${(1 - a) * 14}px)`;
-    const an = ch.anchor2 && t > ch.anchor2[0] ? ch.anchor2.slice(1) : ch.anchor;
+    const an = ch.anchor;
     const p = toScreen(toWorld(B, ...an, _pa)), card = $('card').getBoundingClientRect();
-    const ax = card.right, ay = card.top + 20;
+    const ax = card.right, ay = (card.top + card.bottom) / 2;
     $('ln').setAttribute('x1', ax); $('ln').setAttribute('y1', ay); $('ln').setAttribute('x2', p.x); $('ln').setAttribute('y2', p.y);
     $('ld').setAttribute('cx', p.x); $('ld').setAttribute('cy', p.y); $('lr').setAttribute('cx', p.x); $('lr').setAttribute('cy', p.y);
     $('leader').style.opacity = String(a * (p.on ? 1 : 0));
   } else { $('card').style.opacity = '0'; $('leader').style.opacity = '0'; }
   // sprint telemetry
   $('tele').style.opacity = String(sstep(47.2, 48, t) * (1 - sstep(53.2, 53.7, t)));
-  $('kn').textContent = String(Math.round(B.vShown * 1.944));
+  $('kn').textContent = String(Math.round(Math.min(B.vShown, V_MAX) * 1.944));
   // engagement
   const hud = sstep(T_DET - 0.1, T_DET + 0.4, t) * (1 - sstep(68.2, 69, t)), eo = t >= 57.2 && t < 60.3;
   $('steps').style.opacity = String(hud); $('scope').style.opacity = String(hud * (eo ? 0 : 1));
@@ -999,8 +996,8 @@ function overlays(t, w) {
 }
 
 // ---------- frame ----------
-function render(t, draw = true) {
-  const w = t;
+function render(tf, draw = true) {
+  const t = worldAt(tf), w = t;
   shared.uTime.value = w;
   boatAt(w, B);
   BOATG.root.matrix.copy(B.m); BOATG.root.matrixWorldNeedsUpdate = true;
@@ -1041,7 +1038,7 @@ function render(t, draw = true) {
 
   emitSpray(w); emitLandings(w); emitFx(w);
   sprayL.flush(false); smokeL.flush(true); fireL.flush(false);
-  overlays(t, w);
+  overlays(t, w, tf);
   if (draw && !OVERLAY) st.render(0, t);
 }
 
@@ -1052,7 +1049,7 @@ if (OVERLAY) { canvas.style.visibility = 'hidden'; document.documentElement.styl
 // the choreography for Blender (video/x12/bake.js): pose without drawing, then read the state back
 window.__bake = {
   pose: t => render(t, false), B, BOATG, LAUNCH, camera, drone, missile, DEBRIS, SHIPS, MSL, I_PT, DIR_IN, SIDE3, WIND, WAVES, SUN, BOAT, DW, NP, waterU,
-  T: { DUR, T_DET, T_TRK, T_ID, T_L, T_I, VD, T_PASS }, boatAt, SMITH, TRAIL_N, TRAIL_DT, SHOTS, CHAPTERS, TER, terrainH, fjordC, fjordW, JUNCTION,
+  FILM_DUR, EDIT, worldAt, T: { DUR, T_DET, T_TRK, T_ID, T_L, T_I, VD, T_PASS }, boatAt, SMITH, TRAIL_N, TRAIL_DT, SHOTS, CHAPTERS, TER, terrainH, fjordC, fjordW, JUNCTION,
   async exportBoat() {
     const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
     const model = BOATG.model, keep = model.parent; keep.remove(model);
@@ -1062,12 +1059,12 @@ window.__bake = {
 };
 const ready = boatLoad.then(() => { computeLaunch(); });
 window.__dbg = { boatAt, seaH, droneAt, I_PT, JUNCTION, MSL, terrainH, BOAT, SHIPS, shipPos };
-window.__film = { ready, seek: t => render(t), duration: DUR };
+window.__film = { ready, seek: t => render(t), duration: FILM_DUR };
 if (!qs.has('film')) $('labs').hidden = false;
 ready.then(() => {
   if (qs.has('film')) return render(ft);
   let last = performance.now(), paused = false;
   addEventListener('keydown', e => { if (e.code === 'Space') paused = !paused; if (e.code === 'ArrowRight') ft += 2; if (e.code === 'ArrowLeft') ft = Math.max(0, ft - 2); });
-  const loop = now => { const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!paused) ft = (ft + dt) % DUR; render(ft); requestAnimationFrame(loop); };
+  const loop = now => { const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!paused) ft = (ft + dt) % FILM_DUR; render(ft); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
 });

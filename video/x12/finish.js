@@ -19,7 +19,9 @@ const work = join(root, 'video/out/x12-work');
 const frames = join(work, 'frames'), overlay = join(work, 'overlay');
 const scene = JSON.parse(readFileSync(join(work, 'bake/scene.json'), 'utf8'));
 const { fps: FPS, frames: NF, duration: DUR } = scene;
-const EO = [scene.shots.find(s => s.eoir).t, scene.shots[scene.shots.findIndex(s => s.eoir) + 1].t];
+// the EO/IR shot in film time: shot times are world time, and the film is an edit of it (scene.edit: [from, to] stretches)
+const filmAt = w => { let tf = 0; for (const [a, b] of scene.edit ?? [[0, DUR]]) { if (w <= b) return tf + Math.max(0, w - a); tf += b - a; } return tf; };
+const EO = [filmAt(scene.shots.find(s => s.eoir).t), filmAt(scene.shots[scene.shots.findIndex(s => s.eoir) + 1].t)];
 const out = join(root, 'video/out/x12-autonomous.mp4'), master = join(root, 'video/out/x12-autonomous-master.mp4');
 const ffmpeg = process.env.FFMPEG_PATH || ffmpegStatic;
 const LIMIT = 100e6;

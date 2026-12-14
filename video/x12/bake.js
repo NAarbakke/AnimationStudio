@@ -7,7 +7,7 @@
 //   rig angles: nav radar, gimbal pan, gimbal tilt, port train, port elevation, starboard train, starboard elevation
 //   drone: visible, matrixWorld (16), propeller angle;  interceptor: visible, matrixWorld (16)
 //   18 debris pieces: visible, matrixWorld (16);  3 escorts: matrixWorld (16)
-//   wake trail: TRAIL_N x (x, z, age, speed);  film time
+//   wake trail: TRAIL_N x (x, z, age, speed);  world time (the film is an edit of the world's timeline: scene.edit)
 //   hull wetted (0 airborne .. 1), propellers in the water, last impact (g);  wake trail: TRAIL_N x hull wetted
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -43,13 +43,13 @@ try {
     const DE = K.DEBRIS.map(d => ({ size: d.mesh.geometry.parameters ? [d.mesh.geometry.parameters.width, d.mesh.geometry.parameters.height, d.mesh.geometry.parameters.depth] : [0.3, 0.1, 0.2],
       v: v3(d.v), spin: v3(d.spin), w: d.w, drag: d.drag, fire: d.fire, splash: d.splash, splashP: v3(d.splashP) }));
     return {
-      fps: 0, duration: K.T.DUR, T: K.T, DW: K.DW, boat, landings: K.BOAT.landings, smith: K.SMITH,
+      fps: 0, duration: K.FILM_DUR, edit: K.EDIT, T: K.T, DW: K.DW, boat, landings: K.BOAT.landings, smith: K.SMITH,
       waves: K.WAVES.map(w => ({ L: w.L, k: w.k, A: w.A, w: w.w, dx: w.dx, dz: w.dz, Q: w.Q, ph: w.ph })),
       sun: v3(K.SUN), wind: v3(K.WIND), iPt: v3(K.I_PT), dirIn: v3(K.DIR_IN), side3: v3(K.SIDE3), junction: v3(K.JUNCTION),
       msl: { p0: v3(K.MSL.p0), back: v3(K.MSL.back), d0: v3(K.MSL.d0), p1: v3(K.MSL.p1), p2: v3(K.MSL.p2), T: K.MSL.T },
       debris: DE, ships: K.SHIPS.map(s => ({ kind: s.kind, L: s.L, B: s.B })),
       trail: { n: K.TRAIL_N, dt: K.TRAIL_DT },
-      shots: K.SHOTS.map(s => ({ t: s.t, eoir: !!s.eoir })), chapters: K.CHAPTERS.map(c => ({ t: c.t, end: c.end, g: c.g, anchor: c.anchor })),
+      shots: K.SHOTS.map(s => ({ t: s.t, name: s.name, eoir: !!s.eoir })), chapters: K.CHAPTERS.map(c => ({ t: c.t, end: c.end, g: c.g, anchor: c.anchor })),
       ter: { x0: K.TER.x0, x1: K.TER.x1, z0: K.TER.z0, z1: K.TER.z1, step: TER_STEP },
     };
   }, [TER_STEP]);
@@ -83,14 +83,14 @@ try {
     const chunk = await page.evaluate(([f0, n, fps]) => {
       const K = window.__bake, o = [], M = obj => { obj.updateMatrixWorld(true); o.push(...obj.matrixWorld.elements); };
       for (let f = f0; f < f0 + n; f++) {
-        const t = f / fps;
-        K.pose(t);
+        const tf = f / fps, t = K.worldAt(tf);  // film time, and the world time the edit shows then
+        K.pose(tf);
         let shot = 0; while (shot + 1 < K.SHOTS.length && t >= K.SHOTS[shot + 1].t) shot++;
         K.camera.updateMatrixWorld(true);
         o.push(...K.camera.matrixWorld.elements, K.camera.fov, shot, K.SHOTS[shot].eoir ? 1 : 0);
         o.push(...K.B.m.elements, K.B.v, K.B.bowV);
         const G = K.BOATG, P = K.LAUNCH.port, S = K.LAUNCH.starboard;
-        o.push(G.nav.rotation.y, G.gim.rotation.y, G.gimT.rotation.z, P.train.rotation.y, P.elev.rotation.z, S.train.rotation.y, S.elev.rotation.z);
+        o.push(G.nav ? G.nav.rotation.y : 0, G.gim.rotation.y, G.gimT.rotation.z, P.train.rotation.y, P.elev.rotation.z, S.train.rotation.y, S.elev.rotation.z);
         o.push(K.drone.visible ? 1 : 0); M(K.drone); o.push(K.drone.children[K.drone.children.length - 1].rotation.x);
         o.push(K.missile.visible ? 1 : 0); M(K.missile);
         for (const d of K.DEBRIS) { o.push(d.mesh.visible ? 1 : 0); M(d.mesh); }

@@ -12,7 +12,7 @@ it: code-CAD that feeds the pages their models, and scripts that turn the pages 
 | The maths | `/math.html` | `src/math/` + `video/manim/` | The labs' equations as ManimGX films (rendered videos, see below) |
 | Burevestnik ConOps | `/conops.html` | `src/conops/` | 3-minute notional concept-of-operations film (the bar hides in `?film`) |
 | Razorbill drop | `/drone.html` | `src/drone/` | 39 s film, Operation SKYFALL: the Razorbill farm drone drops its sensor rod into a crop field, larvae climb the rod and each crossing of the sensor strip spikes a signal plot (the bar hides in `?film`) |
-| X-12 Autonomous | `/x12.html` | `src/x12/` | 78 s investor film: the uncrewed X-12 (Goldfish X12 hull, notional mission fit) in rough seas in a northern Norwegian fjord, a seven-part tour of its hull, propulsion and sensors, a sprint to an escort group and the detection and interception of a one-way attack drone (`npm run video:x12` for the browser render; the Cycles version: `npm run video:x12:bake`, then `npm run video:x12:blender` or `video/x12/render-server.sh` on a GPU server, then `npm run video:x12:finish`) |
+| X-12 Autonomous | `/x12.html` | `src/x12/` | 51 s investor film: the uncrewed compact X-12 (notional mission fit) in rough seas in a northern Norwegian fjord, a pan round the boat naming its six main parts, a sprint to an escort group and the detection and interception of a one-way attack drone (`npm run video:x12` for the browser render; the Cycles version: `npm run video:x12:bake`, then `npm run video:x12:blender` or `video/x12/render-server.sh` on a GPU server, then `npm run video:x12:finish`) |
 
 All seven are linked by the tabs in the top-left corner (the X-12 tab only on its own page so far). Nothing is published:
 the site runs from `npm run dev`, or from `dist/` on any static file server.
@@ -38,7 +38,8 @@ site/                the website (Vite root): everything here ends up in dist/
     drone/           Razorbill drop film
     x12/             X-12 Autonomous film (fjord terrain, Gerstner sea, wake and spray, launcher rig, HUD)
   public/models/     models the site loads, served as-is at /models/ (srm.glb, srm.json, razorbill.glb, vegetation.glb,
-                     x12-autonomous.glb from SystemsAnalysisTool's goldfish-x12/build.py -- --autonomous);
+                     x12-compact.glb from blender/x12/new_model/export_film.py, the X-12 film's boat; x12-autonomous.glb,
+                     the earlier boat, from SystemsAnalysisTool's goldfish-x12/build.py -- --autonomous);
                      committed, so a fresh checkout runs without the CAD venv or Blender
   public/videos/     the maths page's films, put there by `npm run insert` (git-ignored)
 blender/               one folder per film; run.js and kit.py are shared
@@ -212,6 +213,27 @@ still run in real time and look snappier than live. `renderVideo()` is exported 
 ffmpeg comes from the `ffmpeg-static` package (`FFMPEG_PATH` overrides it); the browser is the installed
 Chrome (`--channel msedge` or `chromium` to change).
 
+### Visual detail
+
+The six 3D pages share a small, deterministic material texture in `site/src/shared/finish.ts`.
+It projects onto the local axes of each mesh, including imports without UV coordinates. Paint, brushed
+metal, matte surfaces and rubber have different amounts of grain and roughness. Existing decals and
+vertex colours remain visible. The field scene shades the backs of leaves and softens distant foliage.
+
+Append `?film` to preview a capture. At native resolution this adds edge smoothing to the 3D view
+before the browser draws text. The launch page also includes Earth, clouds, atmosphere and smoke
+particles in film mode. Interactive playback keeps the beams and plumes with a lighter background.
+`npm run render` enables film mode for local `index.html` and `engine.html` captures automatically.
+
+For the compact X-12, `npm run blender -- x12/new_model/render_studio.py` renders three studio
+angles and two water views using the sky from `node video/x12/assets.js`. The script applies its
+lights and finishes in memory and leaves both Blender files unchanged. Set `X12_OUT` to a fresh
+folder to keep older renders. Set `X12_MODEL=X12_Compact` to use the original model.
+
+The X-12 film uses the compact X-12 too. After changing `X12_Compact_AD.blend`, run
+`npm run blender -- x12/new_model/export_film.py`. It writes `site/public/models/x12-compact.glb` in the film's frame,
+one node per part with the EO/IR, launcher and weapon station rigs, then bake again.
+
 ### HyperFrames edits
 
 Both go through `video/hf.js`, which runs the HyperFrames CLI with the bundled ffmpeg and ffprobe on `PATH`:
@@ -357,10 +379,6 @@ npm run video:skyfall          # then uses it (pass --three for the browser film
 - **CAD import for the liquid engine.** The same pattern applies: slice a `chamber`/`nozzle` part for the
   contour that drives the 1-D flow, spin `rotor*` parts, and take flow paths from a manifest. The engine
   code is still procedural.
-- **Launch page shaders.** The log-depth `#include`s are spliced mid-line, so the earth, clouds, atmosphere,
-  flood beams, plumes and smoke/fire shaders never compile (see the note above `LOGV` in `site/src/launch/main.js`).
-  Fixing that brings them back but drops the page to ~7 fps on Intel UHD and changes the look, so it needs a
-  tuning pass (cheaper earth/cloud noise) before it ships.
 - Solid-motor physics omits erosive burning, throat erosion and the ignition transient. The footnote on
   the page says so.
 

@@ -5,11 +5,11 @@ import { G } from './sea.js';
 
 const RHO = 1025, MASS = 5500, I_PITCH = MASS * 12, I_ROLL = MASS * 1.3;
 const CL = 1.6, C_SLAM = 0.25, C_DAMP = 4, TAB = 0.03;  // planing lift slope, impact, damping, built-in trim of the after hull
-const TRIM = 0.065, TRIM_K = 70000, TRIM_D = 60000;     // the autopilot's trim control holding the attitude, in the air too
+const TRIM = 0.065, TRIM_K = 200000, TRIM_D = 150000;   // the autopilot's trim control holding the attitude, in the air too (stiff enough to keep a 90 kn hull flat)
 const LIFT_AREA = 3;                                     // m^2
 export const SMITH = 2;                                  // m: the depth whose wave pressure the hull feels; the sea is drawn so near the hull
 const ADDED = 0.9;                                          // added mass of a wet hull, as a fraction of its own
-const T_MAX = 56000, C_FRIC = 2.2, PROP = [-6.2, -0.8]; // N; N per (m/s)^2 per m^2 wetted; propeller (x, y) in the boat
+const T_MAX = 250000, C_FRIC = 2.2, PROP = [-6.2, -0.8]; // N; N per (m/s)^2 per m^2 wetted; propeller (x, y) in the boat
 const NX = 20, X_AFT = -5.6, X_FWD = 5.8, DX = (X_FWD - X_AFT) / NX;
 const ZS = [-1.45, -0.87, -0.29, 0.29, 0.87, 1.45], DZ = 0.58, Z_OUT = 1.45;
 const DECK_MID = 0.95;
