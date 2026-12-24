@@ -38,8 +38,7 @@ site/                the website (Vite root): everything here ends up in dist/
     drone/           Razorbill drop film
     x12/             X-12 Autonomous film (fjord terrain, Gerstner sea, wake and spray, launcher rig, HUD)
   public/models/     models the site loads, served as-is at /models/ (srm.glb, srm.json, razorbill.glb, vegetation.glb,
-                     x12-compact.glb from blender/x12/new_model/export_film.py, the X-12 film's boat; x12-autonomous.glb,
-                     the earlier boat, from SystemsAnalysisTool's goldfish-x12/build.py -- --autonomous);
+                     x12-compact.glb from blender/x12/new_model/export_film.py, the X-12 film's boat);
                      committed, so a fresh checkout runs without the CAD venv or Blender
   public/videos/     the maths page's films, put there by `npm run insert` (git-ignored)
 blender/               one folder per film; run.js and kit.py are shared

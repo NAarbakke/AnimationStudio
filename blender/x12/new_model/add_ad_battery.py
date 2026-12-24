@@ -23,7 +23,8 @@ import add_rws  # noqa: E402
 import fix_hull  # noqa: E402
 
 ROOT = HERE.parent.parent.parent
-OLD = ROOT / "site" / "public" / "models" / "x12-autonomous.glb"
+# the old X-12 is no longer kept here: it is built by goldfish-x12/build.py -- --autonomous in the SystemsAnalysisTool project
+OLD = ROOT.parent / "SystemsAnalysisTool" / "models" / "assemblies" / "goldfish-x12" / "goldfish-x12-autonomous.glb"
 SRC, DST = HERE / "X12_Compact.blend", HERE / "X12_Compact_AD.blend"
 
 # in the old model's frame (bow +X): the deck's middle, its underside, and the launchers' pivots
@@ -35,6 +36,8 @@ MATERIALS = {"Haze grey": "Basalt ceramic", "Canister": "Night graphite", "Canis
              "Sensor window": "Optical window"}
 PACK = {"Canister", "Canister cap", "Dark trim", "Sensor window"}  # these elevate, and whatever else is far out sideways
 
+if not OLD.exists():
+    raise SystemExit(f"the old X-12 model is needed for the battery: {OLD}")
 bpy.ops.wm.open_mainfile(filepath=str(SRC), use_scripts=False)
 scene = bpy.context.scene
 boat = next(o for o in scene.objects if o.type == "EMPTY" and o.name.startswith("X12"))
