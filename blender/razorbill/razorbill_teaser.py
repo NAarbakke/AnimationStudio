@@ -4,7 +4,7 @@
 
 Environment:
     TEASER_FRAMES   "even" (default: every second frame, which finish.js interpolates shot by shot), "all", or a list ("40,150,230")
-    TEASER_OUT      output folder (default video/out/teaser-frames)
+    TEASER_OUT      output folder (default video/out/work/teaser/frames)
     TEASER_SIZE     WxH (default 1280x720; finish.js scales to 1080p)
     TEASER_SAMPLES  Cycles samples per pixel (default 16, denoised)
 Frames already on disk are skipped, so a stopped render resumes. Delete the folder after changing the look.
@@ -22,7 +22,7 @@ from mathutils import Euler, Matrix, Vector
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 MODEL = ROOT / "site" / "public" / "models" / "razorbill.glb"
-OUT = Path(os.environ.get("TEASER_OUT", ROOT / "video" / "out" / "teaser-frames"))
+OUT = Path(os.environ.get("TEASER_OUT", ROOT / "video" / "out" / "work" / "teaser" / "frames"))
 WIDE, HIGH = (int(v) for v in os.environ.get("TEASER_SIZE", "1280x720").split("x"))
 SAMPLES = int(os.environ.get("TEASER_SAMPLES", "16"))
 FPS = 24

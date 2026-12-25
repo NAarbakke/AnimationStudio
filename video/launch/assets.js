@@ -1,4 +1,4 @@
-// Fetches the assets the Blender launch film uses into video/out/launch-work/assets/ (files already on disk are kept):
+// Fetches the assets the Blender launch film uses into video/out/work/launch/assets/ (files already on disk are kept):
 //   node video/launch/assets.js
 // Earth from altitude: Solar System Scope's 8k day, night-lights and cloud maps (CC BY 4.0, credit "Solar System Scope",
 // solarsystemscope.com/textures), built on NASA Blue Marble / Black Marble imagery. Near the pad: Poly Haven scans (CC0).
@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = join(root, 'video/out/launch-work/assets');
+const dir = join(root, 'video/out/work/launch/assets');
 mkdirSync(dir, { recursive: true });
 
 const EARTH = ['8k_earth_daymap.jpg', '8k_earth_nightmap.jpg', '8k_earth_clouds.jpg'];

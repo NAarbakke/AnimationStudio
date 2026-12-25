@@ -1,5 +1,5 @@
 // Grabs single frames from a film-mode page at chosen times, for checking shots without a full render.
-//   node video/stills.js "conops.html?film" 10 30 95 --out video/out/stills --size 1280x720
+//   node video/tools/stills.js "conops.html?film" 10 30 95 --out video/out/stills --size 1280x720
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const { values: v, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string', short: 'o' }, size: { type: 'string' }, channel: { type: 'string' } } });
 const [target, ...times] = positionals;
 const out = resolve(root, v.out ?? 'video/out/stills');

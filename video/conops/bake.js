@@ -1,5 +1,5 @@
 // Bakes the ConOps film (site/src/conops/main.js) for Blender: the choreography stays in the film, Blender only renders it.
-//   node video/conops/bake.js [--force]   -> video/out/conops-work/bake/{scene.json, meshes.bin, frames.bin, puffs.bin, rocks.bin}
+//   node video/conops/bake.js [--force]   -> video/out/work/conops/bake/{scene.json, meshes.bin, frames.bin, puffs.bin, rocks.bin}
 // Everything in three.js's frame (Y up, metres); blender/burevestnik/conops_film.py turns it into Blender's (Z up).
 //   meshes.bin  per mesh: positions, normals, colours (float32 x3 each), then indices (uint32); offsets in scene.meshes. A mesh
 //               hangs on a mover (its nearest moving ancestor) and is baked into that mover's frame; mover -1 stands still
@@ -12,7 +12,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
-const out = join(root, 'video/out/conops-work/bake'), FPS = 24;
+const out = join(root, 'video/out/work/conops/bake'), FPS = 24;
 mkdirSync(out, { recursive: true });
 const srcs = ['site/src/conops/main.js', 'site/src/conops/arctic.js', 'site/public/models/burevestnik.glb'].map(f => statSync(join(root, f)).mtimeMs);
 const last = join(out, 'frames.bin');

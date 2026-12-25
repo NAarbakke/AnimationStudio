@@ -9,7 +9,7 @@ mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 page.on('pageerror', e => console.error(`[page] ${e.message}`));
-await page.goto(pathToFileURL(resolve('video/out/teaser-figure/index.html')).href);
+await page.goto(pathToFileURL(resolve('video/out/work/teaser/figure/index.html')).href);
 await page.evaluate(() => window.__film.ready);
 for (const t of times) {
   const t0 = Date.now();

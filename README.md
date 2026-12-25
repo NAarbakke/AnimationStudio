@@ -39,37 +39,41 @@ site/                the website (Vite root): everything here ends up in dist/
     drone/           Razorbill drop film
     x12/             X-12 Autonomous film (fjord terrain, Gerstner sea, wake and spray, launcher rig, HUD)
   public/models/     models the site loads, served as-is at /models/ (srm.glb, srm.json, razorbill.glb, vegetation.glb,
-                     x12-compact.glb from blender/x12/new_model/export_film.py, the X-12 film's boat);
+                     x12-compact.glb from blender/x12/model/scripts/export_film.py, the X-12 film's boat);
                      committed, so a fresh checkout runs without the CAD venv or Blender
   public/videos/     the maths page's films, put there by `npm run insert` (git-ignored)
-blender/               one folder per film; run.js and kit.py are shared
-  burevestnik/burevestnik.py      missile exterior, launch site and rocks for the ConOps film, source of site/public/models/burevestnik.glb and of
-                                  burevestnik/out/burevestnik-cruise.glb (the flying missile, for AeroSim)
-  razorbill/razorbill.py          SolidWorks GLB → flat, named-part GLB for the drone film (site/public/models/razorbill.glb)
-  razorbill/vegetation.py         trees and maize for the drone film, source of site/public/models/vegetation.glb
-  razorbill/razorbill_teaser.py   the Razorbill launch teaser, rendered in Cycles
-  razorbill/skyfall_field.py      the Operation SKYFALL field scene, rendered in Cycles
-  x12/x12_film.py                 the X-12 Autonomous film, rendered in Cycles
-  film_kit.py                     what the next two share: node helpers, smoke volumes, render loop
-  launch/launch_film.py           the rocket launch page as a film, rendered in Cycles
-  burevestnik/conops_film.py      the Burevestnik ConOps film, rendered in Cycles
-  kit.py             mesh builder, AO bake and GLB export shared by burevestnik.py and vegetation.py
+blender/               one folder per film
   run.js             runs a script from this folder in headless Blender (5.1 or newer): npm run blender -- <film>/<script>.py
+  shared/            kit.py: mesh builder, AO bake and GLB export (burevestnik.py, vegetation.py);
+                     film_kit.py: node helpers, smoke volumes, render loop (launch_film.py, conops_film.py)
+  burevestnik/       burevestnik.py: missile exterior, launch site and rocks, source of site/public/models/burevestnik.glb and of
+                     out/burevestnik-cruise.glb (the flying missile, for AeroSim); conops_film.py: the ConOps film in Cycles
+  launch/            launch_film.py: the rocket launch page as a film, in Cycles
+  razorbill/         razorbill.py: SolidWorks GLB → flat, named-part GLB (site/public/models/razorbill.glb); vegetation.py: trees and
+                     maize (site/public/models/vegetation.glb); razorbill_teaser.py and skyfall_field.py: films in Cycles
+  x12/               x12_film.py: the X-12 Autonomous film, in Cycles
+    model/           the compact X-12: X12_Compact.blend as supplied, X12_Compact_AD.blend the one we use
+      scripts/       what builds, exports and renders it; renders/ holds the views and studio pictures
 cad/
   srm.py             default solid motor (build123d), the source of site/public/models/srm.glb
   requirements.txt   pinned Python packages for cad/.venv
   imports/           third-party CAD received as-is (STEP, GLB)
-video/
-  render.js          page → MP4 (Playwright + ffmpeg); also used as a module
-  web.js             streaming copies of finished videos
-  stills.js          single frames from a film-mode page
-  hf.js              HyperFrames CLI wrapper (bundled ffmpeg/ffprobe on PATH)
-  index.html         HyperFrames composition: the solid-motor film
-  showcase.html      HyperFrames composition: the showcase edit
-  conops/            export.js (full ConOps delivery), review.js (timeline checks), score.js (its soundtrack), textures.js (packs the scans)
+video/                 one folder per film, plus:
+  tools/             render.js: page → MP4 (Playwright + ffmpeg), also used as a module; stills.js: single frames from a film-mode page;
+                     web.js: streaming copies; cycles-finish.js: HUD and encode for the Cycles films; hf.js: HyperFrames CLI wrapper
+                     (bundled ffmpeg/ffprobe on PATH); render-pack.sh, render-server.sh: rendering on a GPU server
+  hyperframes/       HyperFrames compositions: index.html (the solid-motor film), showcase.html (the showcase edit);
+                     site/ and clips/ next to them are generated, git-ignored
+  conops/            export.js (full ConOps delivery), review.js (timeline checks), score.js (its soundtrack), textures.js (packs the scans),
+                     bake.js (the choreography for Blender)
+  launch/ skyfall/ teaser/ x12/      the other films: assets, bake, export and finish scripts
   manim/             ManimGX equation scenes: kit.py, srm.py, engine.py, their data (srm.json, engine.json,
                      from export.js), insert.js (renders the films) and requirements.txt (its venv)
-  clips/ out/ site/ conops-site/     generated, git-ignored
+  out/               everything generated, git-ignored:
+    *.mp4            the current finished films
+    older/ games/    earlier cuts; captures of the former Unity versions
+    web/ stills/     streaming copies; check frames from stills.js
+    work/<film>/     what a film is made from: downloaded assets, bakes, frames, overlays, test renders
 reference/           source material: the Hecla & Kemp Burevestnik paper, conops-visual-references.md
                      (what the ConOps exterior and setting follow); rendered/ holds PDF page renders (git-ignored)
 tools/pdf/           PDF text extraction and page rendering for reference/ (own venv, see tools/pdf/README.md)
@@ -85,8 +89,8 @@ without bundling or renamed hashes. The solid-motor lab fetches `/models/srm.glb
 reloads it when it changes, so the GLB has to live there. `cad/` holds the Python *source* (and its 21k-file
 venv), which must never be published; `site/public/models/` holds only its *output*.
 
-Generated output is never committed. It lands in `video/out/` (finished films, web copies, stills, review frames),
-`video/clips/` (clips the showcase is cut from), `site/public/videos/` (the maths page's films) and `dist/` (the built
+Generated output is never committed. It lands in `video/out/` (finished films at the top, web copies, stills, and each film's working files in `work/<film>/`),
+`video/hyperframes/clips/` (clips the showcase is cut from), `site/public/videos/` (the maths page's films) and `dist/` (the built
 site). The only generated files in git are the CAD exports in `site/public/models/` and the labs' numbers in
 `video/manim/*.json`, because the site and the scenes need them to run.
 
@@ -147,13 +151,13 @@ that everything runs offline. The fonts (IBM Plex Mono, Saira Condensed) are in 
 | `render -- <page> [opts]` | Render any page to MP4 (see below) |
 | `stills -- <page> <t>…` | PNG frames from a film-mode page at the given seconds, to `video/out/stills/` |
 | `video` | Solid-motor film through HyperFrames → `video/out/srm-hyperframes.mp4` |
-| `insert` | Export the labs' physics, render the ManimGX films → `video/clips/*-math.mp4` and `site/public/videos/` |
+| `insert` | Export the labs' physics, render the ManimGX films → `video/hyperframes/clips/*-math.mp4` and `site/public/videos/` |
 | `sample` | Clip every page, make the inserts, cut the showcase → `video/out/showcase.mp4` |
-| `video:conops` | Build, then the full ConOps delivery → `video/out/burevestnik-conops-v2.mp4` (`burevestnik-conops.mp4` is the first film, October 2026) |
-| `video:conops:review` | Sample the ConOps timeline and check cutaway labels → `video/out/conops-review/` |
+| `video:conops` | Build, then the full ConOps delivery → `video/out/burevestnik-conops-v2.mp4` (`older/burevestnik-conops.mp4` is the first film, October 2026) |
+| `video:conops:review` | Sample the ConOps timeline and check cutaway labels → `video/out/work/conops/review/` |
 | `video:drone` | Operation SKYFALL film → `video/out/operation-skyfall.mp4` (39 s, 1080p, 30 fps) |
 | `video:skyfall` | Operation SKYFALL programme film (design, assembly, field tests, with a timeline) → `video/out/operation-skyfall-programme.mp4` (77 s) |
-| `video:skyfall:field` | Phase 3 of that film rendered in Blender, with the ManimGX signal plot → `video/out/skyfall-work/field-blender.mp4` (hours) |
+| `video:skyfall:field` | Phase 3 of that film rendered in Blender, with the ManimGX signal plot → `video/out/work/skyfall/field-blender.mp4` (hours) |
 | `video:launch:blender`, `video:launch:finish` | The launch page (142 s) in Cycles, then HUD and encode → `video/out/rocket-launch.mp4` |
 | `video:conops:bake`, `video:conops:blender`, `video:conops:finish` | The ConOps film (180 s) in Cycles, then HUD and encode → `video/out/burevestnik-conops-cycles.mp4` |
 | `video:web -- [files] [--crf n]` | Streaming copies of finished videos → `video/out/web/` (see below) |
@@ -195,7 +199,7 @@ that everything runs offline. The fonts (IBM Plex Mono, Saira Condensed) are in 
 
 ## Rendering video
 
-### Any page: `video/render.js`
+### Any page: `video/tools/render.js`
 
 ```bash
 npm run render -- "srm.html?film" --duration 18        # video/out/srm.mp4, 1920x1080 @ 30 fps
@@ -225,23 +229,23 @@ before the browser draws text. The launch page also includes Earth, clouds, atmo
 particles in film mode. Interactive playback keeps the beams and plumes with a lighter background.
 `npm run render` enables film mode for local `index.html` and `engine.html` captures automatically.
 
-For the compact X-12, `npm run blender -- x12/new_model/render_studio.py` renders three studio
+For the compact X-12, `npm run blender -- x12/model/scripts/render_studio.py` renders three studio
 angles and two water views using the sky from `node video/x12/assets.js`. The script applies its
 lights and finishes in memory and leaves both Blender files unchanged. Set `X12_OUT` to a fresh
 folder to keep older renders. Set `X12_MODEL=X12_Compact` to use the original model.
 
 The X-12 film uses the compact X-12 too. After changing `X12_Compact_AD.blend`, run
-`npm run blender -- x12/new_model/export_film.py`. It writes `site/public/models/x12-compact.glb` in the film's frame,
+`npm run blender -- x12/model/scripts/export_film.py`. It writes `site/public/models/x12-compact.glb` in the film's frame,
 one node per part with the EO/IR, launcher and weapon station rigs, then bake again.
 
 ### HyperFrames edits
 
-Both go through `video/hf.js`, which runs the HyperFrames CLI with the bundled ffmpeg and ffprobe on `PATH`:
+Both go through `video/tools/hf.js`, which runs the HyperFrames CLI with the bundled ffmpeg and ffprobe on `PATH`:
 
-- `npm run video` films the solid motor directly: it builds the site into `video/site` and renders the
-  composition in `video/index.html`, which drives the lab's `window.__film` clock, to `video/out/srm-hyperframes.mp4`.
-- `npm run sample` uses everything: Playwright renders a clip of each page into `video/clips/`, `insert`
-  renders the ManimGX equation inserts, then HyperFrames cuts them together with titles (`video/showcase.html`)
+- `npm run video` films the solid motor directly: it builds the site into `video/hyperframes/site` and renders the
+  composition in `video/hyperframes/index.html`, which drives the lab's `window.__film` clock, to `video/out/srm-hyperframes.mp4`.
+- `npm run sample` uses everything: Playwright renders a clip of each page into `video/hyperframes/clips/`, `insert`
+  renders the ManimGX equation inserts, then HyperFrames cuts them together with titles (`video/hyperframes/showcase.html`)
   into `video/out/showcase.mp4`.
 
 ### ManimGX equation scenes
@@ -250,7 +254,7 @@ Both go through `video/hf.js`, which runs the HyperFrames CLI with the bundled f
 `export.js` loads each lab headless and saves its physics to `srm.json` / `engine.json` (committed, so the scenes
 can be rendered as they are). `npm run insert` re-exports, renders both films once at 4K (a few minutes in all) and
 writes them to `site/public/videos/` at 3840x2160 for the maths page (sharp full screen on any monitor, ~4 MB each)
-and to `video/clips/` scaled to 1080p for the showcase; rebuild the site afterwards.
+and to `video/hyperframes/clips/` scaled to 1080p for the showcase; rebuild the site afterwards.
 After changing either lab, run it again so the films show the new numbers. `npm run insert -- inspect` writes
 storyboards and layout checks only.
 
@@ -284,8 +288,8 @@ Sky, rock, tundra, snow and concrete are Poly Haven scans (CC0), packed into `si
 (needs the scans that `video/x12/assets.js` and `video/launch/assets.js` download). In `?film` every frame averages six moments of a
 1/60 s shutter; `&samples=1` is quicker for checks.
 
-The export renders six 30 s sections from a frozen copy of the build (`video/conops-site/`) into
-`video/out/conops-parts-<hash>/`, so `--resume` continues an interrupted run and `--mux-only` only redoes the
+The export renders six 30 s sections from a frozen copy of the build (`video/out/work/conops/site/`) into
+`video/out/work/conops/parts-<hash>/`, so `--resume` continues an interrupted run and `--mux-only` only redoes the
 audio and chapters. The final MP4 has chapter markers, source/uncertainty cards and a synthesized ambient
 soundtrack (`score.js`, no weapon sounds); on-screen captions carry the explanation. Media validation details go to
 `video/out/burevestnik-conops-v2.validation.json`.
@@ -334,7 +338,7 @@ npm run video:teaser:figure    # video/out/razorbill-teaser-figure.mp4: an isome
 node video/teaser/finish.js shoot --reuse    # keep the base picture, redo only grade, titles and audio
 ```
 
-`blender/razorbill/razorbill_teaser.py` writes every second frame to `video/out/teaser-frames/` and skips frames already there (82 minutes on the i7-10610U); `finish.js` interpolates each shot on its own to 24 fps. `video/teaser/figure/build.mjs` draws the plate from sizes measured on `razorbill.glb` (the shapes are drawn from those sizes, not traced) and `live.js` is its film clock. Anatomy is installed as a project skill in `.claude/skills/anatomy` (MIT, upstream commit `1482e84`); the figure imports its kit from there.
+`blender/razorbill/razorbill_teaser.py` writes every second frame to `video/out/work/teaser/frames/` and skips frames already there (82 minutes on the i7-10610U); `finish.js` interpolates each shot on its own to 24 fps. `video/teaser/figure/build.mjs` draws the plate from sizes measured on `razorbill.glb` (the shapes are drawn from those sizes, not traced) and `live.js` is its film clock. Anatomy is installed as a project skill in `.claude/skills/anatomy` (MIT, upstream commit `1482e84`); the figure imports its kit from there.
 
 ### Operation SKYFALL programme film
 
@@ -348,7 +352,7 @@ One 77 s film of the programme, with a timeline along the bottom that fills as e
 
 ```bash
 npm run video:skyfall                        # video/out/operation-skyfall-programme.mp4
-node video/skyfall/export.js --reuse         # redo only the pieces missing from video/out/skyfall-work/
+node video/skyfall/export.js --reuse         # redo only the pieces missing from video/out/work/skyfall/
 node video/skyfall/export.js --field         # also re-render the field film (the slow part)
 node video/skyfall/build.mjs && node video/skyfall/stills.js 9 15 23 30   # check plate shots
 ```
@@ -356,18 +360,18 @@ node video/skyfall/build.mjs && node video/skyfall/stills.js 9 15 23 30   # chec
 The running order, words, dates and places are all in `video/skyfall/phases.mjs`. `build.mjs` draws the plate from
 `video/teaser/figure/razorbill.mjs` (the teaser's drawing, shared) and `live.js` is its clock, in programme seconds.
 `timeline.html` is the strip, rendered with alpha and laid over the cut. The field film is rendered once and kept in
-`video/out/skyfall-work/field.mp4` and redone when its page string in `phases.mjs` changes; pass `--field` after changing the drone page itself. No soundtrack yet.
+`video/out/work/skyfall/field.mp4` and redone when its page string in `phases.mjs` changes; pass `--field` after changing the drone page itself. No soundtrack yet.
 
 **Phase 3 rendered in Blender.** The field tests can come from Blender instead of the browser. The choreography stays in
 `site/src/drone/main.js`; Blender only renders it:
 
 ```bash
-npm run video:skyfall:field    # bake, Blender render, plot -> video/out/skyfall-work/field-blender.mp4
+npm run video:skyfall:field    # bake, Blender render, plot -> video/out/work/skyfall/field-blender.mp4
 npm run video:skyfall          # then uses it (pass --three for the browser film)
 ```
 
 1. `video/skyfall/field/bake.js` steps the film without drawing it and writes out, per frame, the camera, every moving part,
-   the larvae meshes, clods, dust and the shader inputs, plus the 313 000 plants once (`video/out/skyfall-work/blender/`).
+   the larvae meshes, clods, dust and the shader inputs, plus the 313 000 plants once (`video/out/work/skyfall/blender/`).
    It skips itself when current; `--force` after editing the film.
 2. `blender/razorbill/skyfall_field.py` rebuilds the scene from that: the GLB models, the ground and sky shaders ported to nodes,
    crops and trees as instances that sway in the wind and downwash, and renders `frames/NNNN.png`. EEVEE at 8 samples is
@@ -388,9 +392,9 @@ npm run video:skyfall          # then uses it (pass --three for the browser film
 
 ## Rendering the Cycles films on a GPU server
 
-The launch, ConOps and Skyfall films take days on the laptop. `bash video/render-pack.sh launch|conops|skyfall` packs what a
-render needs into `video/out/<film>-render.tgz` (run the film's bake and asset scripts first). On the server, unpack it and run the
-command it printed: `video/render-server.sh` fetches Blender and starts one process per GPU. Frames already rendered are skipped, so
+The launch, ConOps and Skyfall films take days on the laptop. `bash video/tools/render-pack.sh launch|conops|skyfall` packs what a
+render needs into `video/out/work/<film>-render.tgz` (run the film's bake and asset scripts first). On the server, unpack it and run the
+command it printed: `video/tools/render-server.sh` fetches Blender and starts one process per GPU. Frames already rendered are skipped, so
 it can be stopped, restarted or split over machines with `LAUNCH_FRAMES=0-999`, `CONOPS_FRAMES=...`, `FIELD_FRAMES=...`. Copy the
 frames back into the same folder here and run the film's finish script. Sky and ground scans are CC0 (Poly Haven); the Earth maps are
 CC BY 4.0, credit "Solar System Scope".

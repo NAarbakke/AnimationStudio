@@ -1,7 +1,7 @@
 // Burevestnik notional ConOps, 180 s: canister launch on a kicker, twin-SRB boost, change-over to direct-cycle
 // nuclear cruise. Source: Hecla & Kemp (MIT), "Modeling the Performance of the Burevestnik", §3.1.1 and Fig. 4.
 // World units are metres: +x is the launch heading, +y up, +z to the vehicle's right. Everything is a pure function
-// of film time t, so any frame can be rendered on its own (conops.html?film for video/render.js, ?t=120 to preview).
+// of film time t, so any frame can be rendered on its own (conops.html?film for video/tools/render.js, ?t=120 to preview).
 // Exterior, launch site and rocks: blender/burevestnik/burevestnik.py makes /models/burevestnik.glb. The cutaway internals are built here,
 // the sky, ground and sea in world.js, the smoke in smoke.js.
 import * as THREE from 'three';
@@ -650,7 +650,7 @@ function render(t) {
 let ft = Number(qs.get('t') || 0);
 window.__dbg = { M, mE, PATH, X2, state, terrainH, groundH, renderer, scene, camera };
 window.__film = { ready: loaded, seek: t => render(t), duration: DUR };
-// ?film&overlay: the HTML layer alone on a transparent page, for laying over the Blender render (video/cycles-finish.js)
+// ?film&overlay: the HTML layer alone on a transparent page, for laying over the Blender render (video/tools/cycles-finish.js)
 if (qs.has('overlay')) { canvas.style.visibility = 'hidden'; document.documentElement.style.background = document.body.style.background = 'transparent'; }
 // the choreography for Blender (video/conops/bake.js): pose a frame, then read the state back
 window.__bake = {

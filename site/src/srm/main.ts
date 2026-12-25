@@ -604,7 +604,7 @@ function update(dt: number) {
   if (capTimer > 0 && (capTimer -= dt) <= 0) $('cap').classList.remove('on');
 }
 
-// Film mode (srm.html?film): no rAF loop; the HyperFrames composition in video/ drives time through window.__film.
+// Film mode (srm.html?film): no rAF loop; the HyperFrames composition in video/hyperframes/ drives time through window.__film.
 // Frames are rendered in order, so seeking forward steps the particle sim at 60 Hz; a backward seek replays from 0.
 function film() {
   document.documentElement.classList.add('film');

@@ -1,5 +1,5 @@
 // Operation SKYFALL programme film, phases 1 and 2: the Razorbill drawn as a blueprint, then exploded and assembled.
-// Writes a film page (window.__film, clock in programme seconds) to video/out/skyfall-plate/.
+// Writes a film page (window.__film, clock in programme seconds) to video/out/work/skyfall/plate/.
 //   node video/skyfall/build.mjs
 // The drawing is the teaser's (video/teaser/figure/razorbill.mjs); only the clock, colours and annotations are new here.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { PHASES, TITLE, END } from "./phases.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../..");
-const OUT = join(ROOT, "video/out/skyfall-plate");
+const OUT = join(ROOT, "video/out/work/skyfall/plate");
 
 // exploded offsets in mm: wider in plan than the teaser's, shorter down the rod so the frame stays on the airframe
 const MOVES = {

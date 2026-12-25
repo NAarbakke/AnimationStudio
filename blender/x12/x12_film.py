@@ -1,8 +1,8 @@
 """X-12 Autonomous investor film in Blender Cycles: the three.js film's choreography (site/src/x12/main.js), rendered for real.
 
     node video/x12/assets.js                 # once: CC0 sky and textures from Poly Haven
-    node video/x12/bake.js                   # the film's choreography -> video/out/x12-work/bake/
-    npm run blender -- x12/x12_film.py           # -> video/out/x12-work/frames/NNNN.png
+    node video/x12/bake.js                   # the film's choreography -> video/out/work/x12/bake/
+    npm run blender -- x12/x12_film.py           # -> video/out/work/x12/frames/NNNN.png
     node video/x12/finish.js                 # overlays, grade, encode -> video/out/x12-autonomous.mp4
 
 Nothing is choreographed here. Camera, boat, rigs, drone, interceptor, debris and escorts are keyframed from the bake (so
@@ -16,7 +16,7 @@ Environment:
     X12_SIZE      WxH (default 1920x1080)
     X12_FRAMES    "all" (default), "N-M", "every:K", or a list ("0,300,620")
     X12_TIMES     seconds instead of frames ("4,16.5,30"), for stills
-    X12_OUT       output folder (default video/out/x12-work/frames)
+    X12_OUT       output folder (default video/out/work/x12/frames)
     X12_DICING    adaptive subdivision pixel size (default 1; 2 for quick looks)
     X12_STILLS    JSON file of stills with their own cameras instead of the film's frames: [{"name", "t" seconds,
                   "az" degrees round from the bow (+ port), "el" degrees up, "dist" m, "lens" mm, "up" aim height m, "shutter" open fraction of a frame (0.5)}]
@@ -37,7 +37,7 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-WORK = ROOT / "video" / "out" / "x12-work"
+WORK = ROOT / "video" / "out" / "work" / "x12"
 BAKE, ASSETS = WORK / "bake", WORK / "assets"
 OUT = Path(os.environ.get("X12_OUT", WORK / "frames"))
 OUT = OUT if OUT.is_absolute() else ROOT / OUT
@@ -476,7 +476,7 @@ def boat_material(m):
         spec.update(col=(0.075, 0.085, 0.06, 1), rough=0.6, grime=0.5, streaks=0.35, bump=("orange", 0.008))
     elif name == "Carbon dash":
         spec.update(rough=0.3, coat=1.0, bump=("tiles", 0.1))
-    # the compact X-12 (blender/x12/new_model): its own colours, weathered the same way
+    # the compact X-12 (blender/x12/model): its own colours, weathered the same way
     elif name == "Slate panels":  # the hull, the mast fairing panels
         spec.update(rough=0.32, coat=0.35, grime=0.4, streaks=0.18, wet=0.6, bump=("orange", 0.004))
     elif name == "Basalt ceramic":  # superstructure, pods, launcher deck

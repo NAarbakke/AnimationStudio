@@ -7,13 +7,13 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import ffmpeg from 'ffmpeg-static';
 import ffprobe from 'ffprobe-static';
-import { renderVideo } from '../render.js';
+import { renderVideo } from '../tools/render.js';
 import { writeScore } from './score.js';
 
-// v2: the December 2026 film with the rebuilt missile. The first film stays as burevestnik-conops.mp4
+// v2: the December 2026 film with the rebuilt missile. The first film is older/burevestnik-conops.mp4
 const name = 'video/out/burevestnik-conops-v2';
-const out = resolve(name + '.mp4'), picture = resolve(name + '-picture.mp4'), metadata = resolve(name + '-chapters.ffmeta'), score = resolve(name + '-score.wav');
-mkdirSync(resolve('video/out'), { recursive: true });
+const out = resolve(name + '.mp4'), picture = resolve(name + '-picture.mp4'), metadata = resolve('video/out/work/conops/chapters.ffmeta'), score = resolve(name + '-score.wav');
+mkdirSync(resolve('video/out/work/conops'), { recursive: true });
 const chapters = [[0, 'A notional concept of operations'], [16, 'Canister launch'], [37, 'Separation and boost'], [86, 'Booster separation'], [104, 'Engine changeover'], [135, 'Nuclear cruise'], [170, 'Sources and limitations']];
 writeFileSync(metadata, ';FFMETADATA1\ntitle=Burevestnik - A Notional Concept of Operations\ncomment=Illustrative reconstruction after Hecla and Kemp, Figure 4. Booster use remains uncertain. Synthesized ambient soundtrack.\n' + chapters.map(([t, title], i) => `[CHAPTER]\nTIMEBASE=1/1000\nSTART=${t * 1000}\nEND=${(chapters[i + 1]?.[0] ?? 180) * 1000}\ntitle=${title}\n`).join(''));
 
@@ -28,21 +28,21 @@ function run(exe, args, capture = false) {
 }
 
 function requireSavedParts() {
-  const base = resolve('video/out');
-  const dirs = readdirSync(base).filter(n => n.startsWith('conops-parts-')).map(n => resolve(base, n));
+  const base = resolve('video/out/work/conops');
+  const dirs = readdirSync(base).filter(n => n.startsWith('parts-')).map(n => resolve(base, n));
   dirs.sort((a,b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
   if (!dirs.length) throw new Error('No saved render found');
   return dirs[0];
 }
 
 if (!process.argv.includes('--mux-only')) {
-  const siteRoot = resolve('video/conops-site');
+  const siteRoot = resolve('video/out/work/conops/site');
   const resume = process.argv.includes('--resume');
   if (!resume) cpSync(resolve('dist'), siteRoot, { recursive: true });
   const hash = createHash('sha256');
   const inside = dir => readdirSync(dir).map(f => dir + '/' + f);
-  for (const f of ['site/conops.html', ...inside('site/src/conops'), ...inside('site/public/textures/conops'), 'site/src/shared/stage.ts', 'site/public/models/burevestnik.glb', 'video/render.js']) hash.update(readFileSync(f));
-  const freshParts = resolve('video/out/conops-parts-' + hash.digest('hex').slice(0, 10));
+  for (const f of ['site/conops.html', ...inside('site/src/conops'), ...inside('site/public/textures/conops'), 'site/src/shared/stage.ts', 'site/public/models/burevestnik.glb', 'video/tools/render.js']) hash.update(readFileSync(f));
+  const freshParts = resolve('video/out/work/conops/parts-' + hash.digest('hex').slice(0, 10));
   const saved = resume ? requireSavedParts() : null;
   const parts = saved ?? freshParts;
   mkdirSync(parts, { recursive: true });

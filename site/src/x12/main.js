@@ -2,8 +2,8 @@
 // of its hull and mission fit, a sprint toward an escort group, and the detection and interception of a one-way attack drone.
 // World units are metres, +y up. The fjord runs along +x; the boat model has +x to the bow, +z to starboard, waterline at y = 0.
 // Everything is a pure function of film time t, so any frame renders on its own
-// (x12.html?film for video/render.js, ?t=40 to preview from a given second of the film; space pauses, arrows skip).
-// Model: site/public/models/x12-compact.glb, the compact X-12 exported by blender/x12/new_model/export_film.py.
+// (x12.html?film for video/tools/render.js, ?t=40 to preview from a given second of the film; space pauses, arrows skip).
+// Model: site/public/models/x12-compact.glb, the compact X-12 exported by blender/x12/model/scripts/export_film.py.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createStage, lin, NOISE } from '../shared/stage';

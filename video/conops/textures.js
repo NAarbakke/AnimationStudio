@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import ffmpeg from 'ffmpeg-static';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'site/public/textures/conops');
-const X12 = join(root, 'video/out/x12-work/assets'), LAUNCH = join(root, 'video/out/launch-work/assets');
+const X12 = join(root, 'video/out/work/x12/assets'), LAUNCH = join(root, 'video/out/work/launch/assets');
 const PEAK = 6; // radiance kept in the picture, in units of the horizon's; the sun itself is drawn by the page
 mkdirSync(out, { recursive: true });
 const run = (args, input) => { const r = spawnSync(ffmpeg, ['-y', '-loglevel', 'error', ...args], { input, stdio: [input ? 'pipe' : 'ignore', 'inherit', 'inherit'], maxBuffer: 1 << 30 }); if (r.status !== 0) throw new Error('ffmpeg failed'); };

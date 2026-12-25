@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import ffmpegStatic from 'ffmpeg-static';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const { values: v, positionals } = parseArgs({ allowPositionals: true, options: { crf: { type: 'string', default: '26' }, out: { type: 'string', short: 'o' } } });
 const src = resolve(root, 'video/out');
 const out = resolve(root, v.out ?? 'video/out/web');

@@ -1,6 +1,6 @@
 // Finishes a film rendered by Blender: the page's HTML layer (HUD, captions, callouts, cards) captured on a transparent page and
 // laid over the Cycles frames, a light lens finish, then a master and a copy under 100 MB.
-//   node video/cycles-finish.js launch | conops [--reuse] [--overlay-only]
+//   node video/tools/cycles-finish.js launch | conops [--reuse] [--overlay-only]
 //     --reuse         keep overlay frames already captured
 //     --overlay-only  just capture the overlay
 // Frames come from blender/launch/launch_film.py and blender/burevestnik/conops_film.py (NNNN.png, 24 fps).
@@ -13,14 +13,14 @@ import ffmpegStatic from 'ffmpeg-static';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), FPS = 24, LIMIT = 100e6;
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..'), FPS = 24, LIMIT = 100e6;
 const FILMS = {
-  // the launch page has no film mode: it runs on a virtual clock, 60 ticks a second, as video/render.js drives it
-  launch: { page: 'index.html', work: 'launch-work', frames: 3401, out: 'rocket-launch', clock: true, hide: '.labs, .ctl, .mission p { display: none !important }' },
-  conops: { page: 'conops.html?film&overlay', work: 'conops-work', frames: 4320, out: 'burevestnik-conops-cycles', hide: '' },
+  // the launch page has no film mode: it runs on a virtual clock, 60 ticks a second, as video/tools/render.js drives it
+  launch: { page: 'index.html', work: 'work/launch', frames: 3401, out: 'rocket-launch', clock: true, hide: '.labs, .ctl, .mission p { display: none !important }' },
+  conops: { page: 'conops.html?film&overlay', work: 'work/conops', frames: 4320, out: 'burevestnik-conops-cycles', hide: '' },
 };
 const film = FILMS[process.argv[2]];
-if (!film) { console.error(`usage: node video/cycles-finish.js ${Object.keys(FILMS).join('|')} [--reuse] [--overlay-only]`); process.exit(1); }
+if (!film) { console.error(`usage: node video/tools/cycles-finish.js ${Object.keys(FILMS).join('|')} [--reuse] [--overlay-only]`); process.exit(1); }
 const NF = film.frames, work = join(root, 'video/out', film.work), frames = join(work, 'frames'), overlay = join(work, 'overlay');
 const out = join(root, `video/out/${film.out}.mp4`), master = join(root, `video/out/${film.out}-master.mp4`);
 const name = f => `${String(f).padStart(4, '0')}.png`, all = [...Array(NF).keys()];

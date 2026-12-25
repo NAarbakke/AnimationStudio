@@ -1,5 +1,5 @@
 // Finishes the Blender field film for the programme: the rendered frames, the ManimGX signal plot over them, the fade out.
-//   node video/skyfall/field/finish.js     -> video/out/skyfall-work/field-blender.mp4 (39 s, 1080p, 30 fps)
+//   node video/skyfall/field/finish.js     -> video/out/work/skyfall/field-blender.mp4 (39 s, 1080p, 30 fps)
 // Before it: node video/skyfall/field/bake.js, then npm run blender -- razorbill/skyfall_field.py (hours; resumes where it stopped).
 // ManimGX only writes opaque video, so the plot is rendered on black and on white: where the two differ is how see-through
 // it is (white - black = 1 - alpha), and on black it is already its colour times alpha. Over the film: film x (1 - alpha) + black.
@@ -11,7 +11,7 @@ import ffmpegStatic from 'ffmpeg-static';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
-const work = join(root, 'video/out/skyfall-work');
+const work = join(root, 'video/out/work/skyfall');
 const bake = join(work, 'blender');
 const frames = join(bake, 'frames');
 const out = join(work, 'field-blender.mp4');

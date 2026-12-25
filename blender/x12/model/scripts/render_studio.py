@@ -1,6 +1,6 @@
 """Presentation renders of the compact X-12 with softboxes in the studio and the film's photographed sky at sea.
 
-    npm run blender -- x12/new_model/render_studio.py      # -> x12/new_model/renders/studio/*.png
+    npm run blender -- x12/model/scripts/render_studio.py      # -> x12/model/renders/studio/*.png
 
 Two settings: on blocks on a studio floor, and lying still on the water. Needs the HDRI from node video/x12/assets.js.
 Environment: X12_SIZE (1920x1080), X12_SAMPLES (96), X12_OUT, X12_VIEWS (comma-separated names; default all).
@@ -14,12 +14,12 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-HERE = Path(__file__).resolve().parent
-HDRI = HERE.parent.parent.parent / "video" / "out" / "x12-work" / "assets" / "table_mountain_1_puresky_8k.hdr"
+BOAT = Path(__file__).resolve().parent.parent  # the .blend files' folder
+HDRI = BOAT.parents[2] / "video" / "out" / "work" / "x12" / "assets" / "table_mountain_1_puresky_8k.hdr"
 MODEL = os.environ.get("X12_MODEL", "X12_Compact_AD")
 if MODEL not in ("X12_Compact_AD", "X12_Compact"):
     raise ValueError("X12_MODEL must be X12_Compact or X12_Compact_AD")
-OUT = Path(os.environ.get("X12_OUT", HERE / "renders" / ("studio" if MODEL == "X12_Compact_AD" else MODEL))).resolve()
+OUT = Path(os.environ.get("X12_OUT", BOAT / "renders" / ("studio" if MODEL == "X12_Compact_AD" else MODEL))).resolve()
 WIDE, HIGH = (int(v) for v in os.environ.get("X12_SIZE", "1920x1080").split("x"))
 FLOOR, WATERLINE = -0.52, 0.36
 CENTRE = Vector((6.1, 0.0, 0.85))
@@ -33,7 +33,7 @@ VIEWS = {
     "5-water-stern-quarter": ("water", -138, 15, 28, 70, 60),
 }
 
-bpy.ops.wm.open_mainfile(filepath=str(HERE / f"{MODEL}.blend"), use_scripts=False)
+bpy.ops.wm.open_mainfile(filepath=str(BOAT / f"{MODEL}.blend"), use_scripts=False)
 scene = bpy.context.scene
 scene.timeline_markers.clear()  # they would override the camera
 for o in list(scene.objects):

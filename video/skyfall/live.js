@@ -1,5 +1,5 @@
 // The plate's clock, in programme seconds (video/skyfall/phases.mjs): every frame is a pure function of t,
-// told to the page by video/render.js through window.__film.seek(t). Open index.html?t=14 to look at one moment.
+// told to the page by video/tools/render.js through window.__film.seek(t). Open index.html?t=14 to look at one moment.
 (() => {
   const F = window.FIG;
   const [P1, P2] = F.phases;

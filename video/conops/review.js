@@ -1,5 +1,5 @@
 // Samples the complete timeline and checks cutaway labels before the full export.
-//   npm run video:conops:review   (stills and checks.json go to video/out/conops-review)
+//   npm run video:conops:review   (stills and checks.json go to video/out/work/conops/review)
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const out = resolve(root, 'video/out/conops-review');
+const out = resolve(root, 'video/out/work/conops/review');
 mkdirSync(out, { recursive: true });
 const server = await (await createServer({ configFile: resolve(root, 'vite.config.ts'), logLevel: 'warn' })).listen();
 const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=d3d11'] });

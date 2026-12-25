@@ -19,7 +19,7 @@ from pathlib import Path
 import bpy
 from mathutils import Quaternion, Vector
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # kit.py lives in blender/
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))  # kit.py lives in blender/shared/
 from kit import Build, ROOT, UP, bake, export, mix, mix3, setup, sstep, to_object
 
 OUT = ROOT / "site" / "public" / "models" / "vegetation.glb"

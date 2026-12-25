@@ -1,4 +1,4 @@
-// Razorbill teaser, illustrated: an Anatomy isometric plate of the real airframe. Writes a film page (window.__film) to video/out/teaser-figure/.
+// Razorbill teaser, illustrated: an Anatomy isometric plate of the real airframe. Writes a film page (window.__film) to video/out/work/teaser/figure/.
 //   node video/teaser/figure/build.mjs
 // The drawing itself is razorbill.mjs.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { W, H, items, data } from "./razorbill.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../../..");
-const OUT = join(ROOT, "video/out/teaser-figure");
+const OUT = join(ROOT, "video/out/work/teaser/figure");
 
 const body = items.map((item, i) => `<g class="it" data-i="${i}" data-asm="${item.asm}" data-k="${item.key.toFixed(2)}">${item.svg}</g>`).join("");
 

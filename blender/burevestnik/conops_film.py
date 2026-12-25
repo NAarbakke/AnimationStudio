@@ -3,9 +3,9 @@ Zemlya to the cruise over the far coast, with a photographed sky, scanned rock, 
 exhaust, and the cutaway of the notional engine.
 
     node video/x12/assets.js && node video/launch/assets.js     # CC0 scans and sky, shared with those films
-    node video/conops/bake.js                                   # the film's choreography -> video/out/conops-work/bake
-    npm run blender -- burevestnik/conops_film.py               # -> video/out/conops-work/frames/NNNN.png (24 fps)
-    node video/cycles-finish.js conops                          # HUD, callouts and cards over the frames, encoded
+    node video/conops/bake.js                                   # the film's choreography -> video/out/work/conops/bake
+    npm run blender -- burevestnik/conops_film.py               # -> video/out/work/conops/frames/NNNN.png (24 fps)
+    node video/tools/cycles-finish.js conops                          # HUD, callouts and cards over the frames, encoded
 
 The choreography, vehicle and launch site are the page's own, read back frame by frame; the terrain is the page's height function
 with finer relief on top, the smoke is its puffs as volumes. Environment: CONOPS_SAMPLES, _DEVICE, _SIZE, _FRAMES, _TIMES, _OUT,
@@ -24,13 +24,13 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 from film_kit import (Lobes, ROOT, Smoke, bake_keys, cycles_settings, empty, film_size, haze_over, hdri_world,  # noqa: E402
                       key_node_value, key_prop, key_transform, new_material, principled, render_film, with_cut_keys)
 
-BAKE = ROOT / "video" / "out" / "conops-work" / "bake"
-SCANS = ROOT / "video" / "out" / "x12-work" / "assets"
-CONCRETE = ROOT / "video" / "out" / "launch-work" / "assets"
+BAKE = ROOT / "video" / "out" / "work" / "conops" / "bake"
+SCANS = ROOT / "video" / "out" / "work" / "x12" / "assets"
+CONCRETE = ROOT / "video" / "out" / "work" / "launch" / "assets"
 S = json.loads((BAKE / "scene.json").read_text())
 FPS, NF, LAY = S["fps"], S["frames"], S["layout"]
 FR = np.fromfile(BAKE / "frames.bin", np.float32).reshape(NF, S["frameFloats"]).astype(float)
@@ -469,4 +469,4 @@ def update(f):
     SMOKE.fill(*puffs_at(FR[f, LAY["m"]]), eye=EYE[f], fov=fov[f], clock=f / FPS, floor=0.15)
 
 
-render_film("CONOPS", NF, FPS, "video/out/conops-work/frames", update, lambda f: f", mission {FR[f, LAY['m']]:+.2f} s")
+render_film("CONOPS", NF, FPS, "video/out/work/conops/frames", update, lambda f: f", mission {FR[f, LAY['m']]:+.2f} s")

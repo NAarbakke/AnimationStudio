@@ -1,4 +1,4 @@
-// The film's clock: every frame is a pure function of t, told to the page by video/render.js through window.__film.seek(t).
+// The film's clock: every frame is a pure function of t, told to the page by video/tools/render.js through window.__film.seek(t).
 (() => {
   const F = window.FIG;
   const film = document.getElementById('film');

@@ -1,5 +1,5 @@
 // Runs the HyperFrames CLI (pinned in package.json, so no download at render time) with the bundled ffmpeg and ffprobe on PATH (it needs both, and neither is installed system-wide).
-//   node video/hf.js render video -c showcase.html --output video/out/showcase.mp4
+//   node video/tools/hf.js render video/hyperframes -c showcase.html --output video/out/showcase.mp4
 import { spawnSync } from 'node:child_process';
 import { delimiter, dirname } from 'node:path';
 import ffmpegStatic from 'ffmpeg-static';

@@ -10,12 +10,11 @@ reference/rendered/
 tmp/
 
 # video/: built site copies, Playwright clips, finished videos, HyperFrames' local render state
-video/site/
-video/conops-site/
-video/snapshots/
-video/clips/
 video/out/
-video/.hyperframes/
+video/hyperframes/site/
+video/hyperframes/clips/
+video/hyperframes/snapshots/
+video/hyperframes/.hyperframes/
 # ManimGX: the storyboards inspect/render write (the exported srm.json/engine.json are kept, so the scenes render as committed)
 video/**/*.storyboard*.png
 video/manim/out/

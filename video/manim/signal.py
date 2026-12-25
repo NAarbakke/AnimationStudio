@@ -19,7 +19,7 @@ from kit import AMBER, FONT, MUTED, SUB, TEXT, setup
 setup()
 m.config.background_color = os.environ.get("PLOT_BG", "#000000")
 ROOT = Path(__file__).resolve().parents[2]
-D = json.loads((ROOT / "video/out/skyfall-work/blender/scene.json").read_text())["plot"]
+D = json.loads((ROOT / "video/out/work/skyfall/blender/scene.json").read_text())["plot"]
 SIG = np.array(D["signal"])
 T0, T1 = D["t"]
 BOX = D["box"]  # x0, x1, y0 (zero signal), y1 (1.25), in the film's 860x520 plot units

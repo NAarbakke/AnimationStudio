@@ -1,6 +1,6 @@
 """Exports the compact X-12 (X12_Compact_AD.blend) for the X-12 film: site/public/models/x12-compact.glb.
 
-    npm run blender -- x12/new_model/export_film.py
+    npm run blender -- x12/model/scripts/export_film.py
 
 The film (site/src/x12/main.js) reads the boat in its own frame: three.js, Y up, bow +X, starboard +Z, the hull's middle at
 x = 0 and the waterline at y = 0. Each top-level node is one part the film can name and highlight (its label is in the node's
@@ -19,8 +19,8 @@ import bpy
 from mathutils import Matrix, Vector
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent.parent
-SRC = HERE / "X12_Compact_AD.blend"
+ROOT = HERE.parents[3]
+SRC = HERE.parent / "X12_Compact_AD.blend"
 OUT = ROOT / "site" / "public" / "models" / "x12-compact.glb"
 
 # the film frame in the model's: the hull's middle (bow tube at x = 0, stern at 12.2), the waterline, bow turned to +X

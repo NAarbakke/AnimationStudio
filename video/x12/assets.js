@@ -1,4 +1,4 @@
-// Fetches the CC0 assets the Blender X-12 film uses from Poly Haven (polyhaven.com, public domain) into video/out/x12-work/assets/.
+// Fetches the CC0 assets the Blender X-12 film uses from Poly Haven (polyhaven.com, public domain) into video/out/work/x12/assets/.
 //   node video/x12/assets.js        files already on disk are kept
 // The sky is a real photographed HDRI (sun and clouds, ground removed); the textures dress the procedural fjord.
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = join(root, 'video/out/x12-work/assets');
+const dir = join(root, 'video/out/work/x12/assets');
 mkdirSync(dir, { recursive: true });
 
 const HDRI = { id: 'table_mountain_1_puresky', res: '8k' };

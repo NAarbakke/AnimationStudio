@@ -12,7 +12,7 @@ import ffmpegStatic from 'ffmpeg-static';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 // Runs in the page before its scripts: time only moves when __step is called, one rAF tick per call.
 function virtualClock() {

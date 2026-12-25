@@ -1,7 +1,7 @@
 // Operation SKYFALL programme film: title, phase 1 (design) and phase 2 (assembly) from the Anatomy plate, phase 3 (field
 // tests) from the Razorbill drop film, an end card, and the programme timeline over all of it.
 //   npm run video:skyfall                 -> video/out/operation-skyfall-programme.mp4 (77.4 s, 1080p, 30 fps)
-//   node video/skyfall/export.js --reuse  keep the pieces already in video/out/skyfall-work/, redo only what is missing
+//   node video/skyfall/export.js --reuse  keep the pieces already in video/out/work/skyfall/, redo only what is missing
 //   node video/skyfall/export.js --three  phase 3 from the three.js film even when the Blender one (field-blender.mp4) exists
 // Running order and words: phases.mjs. The field film is rendered once (the slow part, three.js) and kept; --field redoes it.
 import { spawn, spawnSync } from 'node:child_process';
@@ -11,12 +11,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ffmpegStatic from 'ffmpeg-static';
 import { chromium } from 'playwright';
-import { renderVideo } from '../render.js';
+import { renderVideo } from '../tools/render.js';
 import { PHASES, END, FIELD, BLEND, LENGTH } from './phases.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
-const work = join(root, 'video/out/skyfall-work');
+const work = join(root, 'video/out/work/skyfall');
 const out = join(root, 'video/out/operation-skyfall-programme.mp4');
 const ffmpeg = process.env.FFMPEG_PATH || ffmpegStatic;
 const FPS = 30;
@@ -32,7 +32,7 @@ function run(args) {
 
 // 1. the plate: everything before the field film, and the end card, from one page on one clock
 if (spawnSync(process.execPath, [join(here, 'build.mjs')], { stdio: 'inherit' }).status !== 0) throw new Error('plate build failed');
-const plateRoot = join(root, 'video/out/skyfall-plate');
+const plateRoot = join(root, 'video/out/work/skyfall/plate');
 const head = join(work, 'plate.mp4'), tail = join(work, 'end.mp4');
 const P3 = PHASES[2];
 // the plate runs half a dissolve past the phase boundary, the field film starts half a dissolve before it

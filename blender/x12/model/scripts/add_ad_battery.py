@@ -1,7 +1,7 @@
 """Builds the compact X-12 we use from the supplied one: the hull fixes in fix_hull.py, and the rear air defence battery
 (launcher deck and two trainable launchers) moved over from the old X-12 model, plus the foredeck weapon station in add_rws.py.
 
-    npm run blender -- x12/new_model/add_ad_battery.py    # X12_Compact.blend + old glb -> X12_Compact_AD.blend
+    npm run blender -- x12/model/scripts/add_ad_battery.py    # X12_Compact.blend + old glb -> X12_Compact_AD.blend
 
 The battery sits on the stern deck, behind the aft pod. Each launcher keeps the old film rig, so it can be posed:
   rig_port_train / rig_starboard_train   rotation Z: train about the pedestal
@@ -22,10 +22,10 @@ sys.dont_write_bytecode = True
 import add_rws  # noqa: E402
 import fix_hull  # noqa: E402
 
-ROOT = HERE.parent.parent.parent
+BOAT, ROOT = HERE.parent, HERE.parents[3]  # the .blend files' folder, the project
 # the old X-12 is no longer kept here: it is built by goldfish-x12/build.py -- --autonomous in the SystemsAnalysisTool project
 OLD = ROOT.parent / "SystemsAnalysisTool" / "models" / "assemblies" / "goldfish-x12" / "goldfish-x12-autonomous.glb"
-SRC, DST = HERE / "X12_Compact.blend", HERE / "X12_Compact_AD.blend"
+SRC, DST = BOAT / "X12_Compact.blend", BOAT / "X12_Compact_AD.blend"
 
 # in the old model's frame (bow +X): the deck's middle, its underside, and the launchers' pivots
 OLD_X, OLD_DECK_Z, PIVOT_Y, PIVOT_Z, TRUNNION = -4.0, 0.48, 0.55, 0.61, 0.72

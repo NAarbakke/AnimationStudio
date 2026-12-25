@@ -8,11 +8,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ffmpegStatic from 'ffmpeg-static';
 import { chromium } from 'playwright';
-import { renderVideo } from '../render.js';
+import { renderVideo } from '../tools/render.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
-const work = join(root, 'video/out/teaser-work');
+const work = join(root, 'video/out/work/teaser');
 const ffmpeg = process.env.FFMPEG_PATH || ffmpegStatic;
 const mode = process.argv[2];
 if (!['shoot', 'figure'].includes(mode)) { console.error('usage: node video/teaser/finish.js shoot|figure'); process.exit(1); }
@@ -52,7 +52,7 @@ async function titles() {
 
 // Blender frames come at every second frame; each shot is interpolated on its own so nothing smears across a cut.
 function shootBase() {
-  const frames = join(root, 'video/out/teaser-frames');
+  const frames = join(root, 'video/out/work/teaser/frames');
   const SHOTS = [[0, 90], [90, 180], [180, 276], [276, 396]];
   const parts = SHOTS.map(([a, b], i) => {
     const out = join(work, `shot${i}.mkv`);
@@ -77,7 +77,7 @@ function shootBase() {
 async function figureBase() {
   spawnSync(process.execPath, [join(here, 'figure/build.mjs')], { stdio: 'inherit' });
   const out = join(work, 'figure-base.mp4');
-  await renderVideo({ page: 'index.html', siteRoot: join(root, 'video/out/teaser-figure'), out, duration: LENGTH, fps: 24 });
+  await renderVideo({ page: 'index.html', siteRoot: join(root, 'video/out/work/teaser/figure'), out, duration: LENGTH, fps: 24 });
   return out;
 }
 

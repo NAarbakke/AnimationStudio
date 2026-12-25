@@ -2,7 +2,7 @@
 // lands in a furrow, the crop fades back and larvae climb the rod; each crossing of the spiral sensor strip spikes the plot.
 // World units are metres: the drone flies roughly along +x, +y is up, crop rows run along x and repeat every 0.42 m in z.
 // The drop point is near the origin. Everything is a pure function of film time t, so any frame renders on its own
-// (drone.html?film for video/render.js, ?t=20 to preview from a given second; space pauses, arrows skip).
+// (drone.html?film for video/tools/render.js, ?t=20 to preview from a given second; space pauses, arrows skip).
 // Model: blender/razorbill/razorbill.py turns cad/imports/2000_Razorbill_farm_drone.glb into /models/razorbill.glb.
 // Trees and crops: blender/razorbill/vegetation.py makes /models/vegetation.glb.
 import * as THREE from 'three';

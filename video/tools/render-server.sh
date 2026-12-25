@@ -2,13 +2,13 @@
 # Renders one of the Blender films on a Linux GPU server: one Blender process per GPU, all sharing one frame folder
 # (the film scripts claim each frame with a .lock file and skip finished ones, so this can be stopped and restarted).
 #
-#   bash video/render-server.sh <blender script> <frames folder>
-#   e.g. bash video/render-server.sh blender/razorbill/skyfall_field.py video/out/skyfall-work/blender/frames
+#   bash video/tools/render-server.sh <blender script> <frames folder>
+#   e.g. bash video/tools/render-server.sh blender/razorbill/skyfall_field.py video/out/work/skyfall/blender/frames
 #
 # Environment for the film script passes straight through (FIELD_FRAMES=0-299, LAUNCH_FRAMES=..., ...).
 # BLENDER=/path/to/blender skips the download. Logs: <frames folder>/../logs/gpuN.log
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SCRIPT=$1 FRAMES=$2
 BLENDER_VERSION=5.2.3
 if [ -z "${BLENDER:-}" ]; then

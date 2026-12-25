@@ -1,4 +1,4 @@
-// Fetches the CC0 assets the Blender field film uses from Poly Haven (polyhaven.com, public domain) into video/out/skyfall-work/assets/.
+// Fetches the CC0 assets the Blender field film uses from Poly Haven (polyhaven.com, public domain) into video/out/work/skyfall/assets/.
 //   node video/skyfall/field/assets.js        files already on disk are kept
 // The sky is a photographed HDRI (sun and fair-weather cumulus, ground removed); the soil scan dresses the field close up.
 import { createWriteStream, existsSync, mkdirSync, renameSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const dir = join(root, 'video/out/skyfall-work/assets');
+const dir = join(root, 'video/out/work/skyfall/assets');
 mkdirSync(dir, { recursive: true });
 
 const HDRI = { id: 'kloofendal_38d_partly_cloudy_puresky', res: '8k' };

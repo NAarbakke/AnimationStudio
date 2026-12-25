@@ -1,5 +1,5 @@
 // Bakes the Razorbill drop film (site/src/drone/main.js) for Blender: the choreography stays in the film, Blender only renders it.
-//   node video/skyfall/field/bake.js [--force]   -> video/out/skyfall-work/blender/{scene.json, plants.bin, frames.bin, skin.png}
+//   node video/skyfall/field/bake.js [--force]   -> video/out/work/skyfall/blender/{scene.json, plants.bin, frames.bin, skin.png}
 // The film is posed frame by frame without drawing (window.__bake.pose) and read back in three.js's frame (Y up);
 // blender/razorbill/skyfall_field.py turns that into Blender's (Z up). Per frame, in this order (float32, FRAME_FLOATS long):
 //   camera matrixWorld (16), vertical fov in degrees, near
@@ -18,7 +18,7 @@ import { FIELD } from '../phases.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
-const out = join(root, 'video/out/skyfall-work/blender');
+const out = join(root, 'video/out/work/skyfall/blender');
 const FPS = 30;
 mkdirSync(out, { recursive: true });
 // the bake only changes with the film: skip it when it was made from this page (--force redoes it after editing main.js)

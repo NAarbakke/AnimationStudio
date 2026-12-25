@@ -3,8 +3,8 @@ sunlight, staging, fairing separation and orbit, with real smoke and steam, engi
 and the Earth from altitude.
 
     node video/launch/assets.js                      # sky-free assets: Earth maps (CC BY 4.0, Solar System Scope), pad scans (CC0)
-    npm run blender -- launch/launch_film.py         # -> video/out/launch-work/frames/NNNN.png (24 fps, about 142 s)
-    bash video/render-server.sh blender/launch/launch_film.py video/out/launch-work/frames     # on a GPU server
+    npm run blender -- launch/launch_film.py         # -> video/out/work/launch/frames/NNNN.png (24 fps, about 142 s)
+    bash video/tools/render-server.sh blender/launch/launch_film.py video/out/work/launch/frames     # on a GPU server
 
 Nothing is baked from the page: its mission is a set of pure functions (trajectory, staging, camera shots, the playback warp)
 and they are ported here as they are. The page draws particles at random; here every smoke puff is born from a seeded list and
@@ -27,13 +27,13 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 from film_kit import (Lobes, Smoke, Tree, bake_keys, box3, cycles_settings, cylinder3, emissive_material, empty, film_size,  # noqa: E402
                       key_node_value, key_prop, key_transform, lv, merge, mesh_object, new_material, principled, render_film,
                       simple_material, sphere_object, with_cut_keys)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-WORK = ROOT / "video" / "out" / "launch-work"
+WORK = ROOT / "video" / "out" / "work" / "launch"
 ASSETS = WORK / "assets"
 WIDE, HIGH = film_size("LAUNCH")
 FPS = 24
@@ -890,4 +890,4 @@ def update(f):
     SMOKE.fill(*puffs_at(d["t"]), eye=bm(d["cam"]["eye"]), fov=d["cam"]["fov"], clock=d["real"])
 
 
-render_film("LAUNCH", NF, FPS, "video/out/launch-work/frames", update, lambda f: f", T{FR[f]['t']:+.1f} s, shot {SHOT[f]}")
+render_film("LAUNCH", NF, FPS, "video/out/work/launch/frames", update, lambda f: f", T{FR[f]['t']:+.1f} s, shot {SHOT[f]}")

@@ -1,5 +1,5 @@
 // Makes the ManimGX films, rendered once at 4K: site/public/videos/{srm,engine}-math.mp4 at 3840x2160 for the maths page
-// (sharp full screen on any monitor), and video/clips/{srm,engine}-math.mp4 scaled to 1080p for the showcase edit
+// (sharp full screen on any monitor), and video/hyperframes/clips/{srm,engine}-math.mp4 scaled to 1080p for the showcase edit
 // (both git-ignored).
 //   npm run insert              export the labs' physics, render both scenes, write the clips
 //   npm run insert -- inspect   storyboards + layout checks only (video/manim/*.storyboard.png), no video
@@ -24,7 +24,7 @@ run(process.execPath, [resolve(here, 'export.js')]);
 for (const name of scenes) {
   const scene = resolve(here, `${name}.py`);
   if (args.includes('inspect')) { run(manimgx, ['inspect', scene]); continue; }
-  const vfr = resolve(here, `out/${name}-vfr.mp4`), out = resolve(here, `../clips/${name}-math.mp4`);
+  const vfr = resolve(here, `out/${name}-vfr.mp4`), out = resolve(here, `../hyperframes/clips/${name}-math.mp4`);
   const site = resolve(here, `../../site/public/videos/${name}-math.mp4`);
   for (const f of [vfr, out, site]) mkdirSync(dirname(f), { recursive: true });
   run(manimgx, ['render', scene, '-o', vfr, '-r', '3840x2160', '--fps', '30', '--crf', '12']);

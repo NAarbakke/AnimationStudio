@@ -9,7 +9,7 @@ import numpy as np
 
 import manimgx as m
 
-# the showcase's palette (video/showcase.html), plus one colour per physical quantity
+# the showcase's palette (video/hyperframes/showcase.html), plus one colour per physical quantity
 BG, TEXT, AMBER, SUB, MUTED = "#06080d", "#eef2f8", "#ffb454", "#aeb8cb", "#7f8aa0"
 COOL, CORAL, GREEN, VIOLET, GOLD = "#6fb7ff", "#ff8a70", "#7ee0a1", "#c9a2ff", "#ffd27a"
 # Bahnschrift matches the showcase's titles (a Windows system font; KIT_FONT overrides it, e.g. "Noto Sans", which ManimGX bundles)

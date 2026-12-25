@@ -1,7 +1,7 @@
 """Operation SKYFALL field tests in Blender: the Razorbill drop film (site/src/drone/main.js) rendered properly, from its own bake.
 
-    node video/skyfall/field/bake.js            # the film's choreography -> video/out/skyfall-work/blender/
-    npm run blender -- razorbill/skyfall_field.py         # -> video/out/skyfall-work/blender/frames/NNNN.png
+    node video/skyfall/field/bake.js            # the film's choreography -> video/out/work/skyfall/blender/
+    npm run blender -- razorbill/skyfall_field.py         # -> video/out/work/skyfall/blender/frames/NNNN.png
 
 Nothing moves on its own here: every frame poses the scene from frames.bin (camera, drone parts, rod, larvae, clods, dust)
 and the rest follows the film's shaders, ported to nodes (ground, sky, fog) and numpy (the crops swaying in wind and downwash,
@@ -13,10 +13,10 @@ Environment:
     FIELD_DEVICE    auto (default: OptiX, CUDA, HIP, oneAPI, Metal, else CPU) or one of those names
     FIELD_SIZE      WxH (default 1920x1080)
     FIELD_FRAMES    "all" (default), "even", "N-M", or a list ("0,300,620")
-    FIELD_OUT       output folder (default video/out/skyfall-work/blender/frames)
+    FIELD_OUT       output folder (default video/out/work/skyfall/blender/frames)
     FIELD_EXPOSURE  view exposure (default 0.0 with the photographed sky, 0.35 with the film's painted one)
 Frames already on disk are skipped and a frame being rendered is claimed with a .lock file, so a stopped render resumes and
-several processes (one per GPU, see video/skyfall/field/render-server.sh) can share one folder. Delete it after changing the look.
+several processes (one per GPU, see video/tools/render-server.sh) can share one folder. Delete it after changing the look.
 The sky and soil come from Poly Haven (node video/skyfall/field/assets.js); without them the film's painted sky is used.
 """
 from __future__ import annotations
@@ -32,11 +32,11 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-BAKE = ROOT / "video" / "out" / "skyfall-work" / "blender"
+BAKE = ROOT / "video" / "out" / "work" / "skyfall" / "blender"
 OUT = ROOT / os.environ.get("FIELD_OUT", BAKE / "frames")  # relative to the repo
 ENGINE = os.environ.get("FIELD_ENGINE", "cycles").lower()
 SAMPLES = int(os.environ.get("FIELD_SAMPLES", "8" if ENGINE == "eevee" else "128"))
-ASSETS = ROOT / "video" / "out" / "skyfall-work" / "assets"
+ASSETS = ROOT / "video" / "out" / "work" / "skyfall" / "assets"
 HDRI = ASSETS / "kloofendal_38d_partly_cloudy_puresky_8k.hdr"
 SOIL = {m: ASSETS / f"brown_mud_dry_{m}_4k.jpg" for m in ("diffuse", "nor_gl", "rough")}
 REAL = ENGINE == "cycles" and HDRI.exists() and all(p.exists() for p in SOIL.values())

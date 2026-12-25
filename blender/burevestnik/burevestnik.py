@@ -30,7 +30,7 @@ from pathlib import Path
 
 from mathutils import Vector
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # kit.py lives in blender/
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))  # kit.py lives in blender/shared/
 from kit import Build, ROOT, bake, export, mix, setup, sstep, to_object
 
 OUT = ROOT / "site" / "public" / "models" / "burevestnik.glb"
