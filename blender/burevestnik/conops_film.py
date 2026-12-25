@@ -90,8 +90,8 @@ def vehicle_material(key):
     base, rough, metal = spec["color"], spec["rough"], spec["metal"]
     co = t.new("ShaderNodeTexCoord").outputs["Object"]
     vcol = t.new("ShaderNodeAttribute", attribute_name="Col").outputs["Color"]
-    if key in ("skin", "wing"):
-        base = [v * 0.62 for v in base]  # the page's red was set for its own flat light; under a real sky it turns neon
+    if key == "booster":
+        base = [v * 1.9 for v in base]  # the page paints the pods darker, for its own exposure
     c = t.rgb(1.0, vcol, (*base, 1), "MULTIPLY")
     if key in ("skin", "wing", "booster", "kicker"):  # satin paint: faint mottling, fine orange peel, dust toward the tail
         n = t.noise(co, 3.0, 6.0, 0.65)
@@ -112,7 +112,7 @@ def vehicle_material(key):
     if key == "fuel":
         t.set(b.inputs["Emission Color"], (1.0, 0.195, 0.023, 1))
         t.set(b.inputs["Emission Strength"], t.value(0.0, "glow"))
-        key_node_value(m, "glow", col("fuel") * 1.6)
+        key_node_value(m, "glow", np.where(col("fuel") > 0, col("fuel") * 5.5 - 0.41, 0.0))  # the page's glow is set for its own exposure
     if key == "nozGlow":
         e = t.new("ShaderNodeEmission", {"Color": (1.0, 0.36, 0.09, 1), "Strength": t.value(0.0, "glow")})
         t.set(out.inputs["Surface"], e.outputs[0])
@@ -403,7 +403,7 @@ const = lambda v: np.full(NF, float(v))  # noqa: E731
 plume("kicker flame", MOVERS[6], -1.78, const(8), 0.26, col("kick"), 22.0)
 plume("booster flame a", MOVERS[7], -2.72, const(7), 0.14, col("srb0"), 22.0)
 plume("booster flame b", MOVERS[8], -2.72, const(7), 0.14, col("srb1"), 22.0)
-plume("jet", VEHICLE, -9.51 / 2 + 0.2, col("jetLen"), 0.15, col("jet"), 5.0)
+plume("jet", VEHICLE, -9.51 / 2 - 0.2, col("jetLen"), 0.15, col("jet"), 5.0)
 lamp = bpy.data.objects.new("flame light", bpy.data.lights.new("flame light", "POINT"))
 scene.collection.objects.link(lamp)
 lamp.data.color, lamp.data.shadow_soft_size = (1.0, 0.6, 0.3), 0.5
@@ -435,7 +435,7 @@ def puffs_at(m):
     alpha = a * ss(0.02, 0.16, age)  # condenses behind the flame rather than in it
     alpha *= (1 - ss(life * 0.45, life, age))
     rad = size * 0.62
-    sig = -np.log(1 - np.minimum(alpha, 0.95)) * 1.5 / (2 * rad) * np.where(tint > 1.2, 1.5, 1.0)
+    sig = -np.log(1 - np.minimum(alpha, 0.95)) * 1.5 / (2 * rad) * np.where(tint > 1.2, 1.1, 1.0)
     kind = np.where(tint > 1.2, 2, np.where(tint > 0.5, 1, 0))
     return LOBES.split(live, b3(pos), rad, sig, kind)
 

@@ -39,5 +39,6 @@ const mix = (a, b, t) => a + (b-a)*t;
 const jsField = field.replace(/float (\w+)\(float x, float z\)/g, 'function $1(x,z)')
   .replace(/float (\w+)\(float z\)/g, 'function $1(z)')
   .replace(/float /g, 'let ');
-const sample = new Function('uX2', 'x', 'z', 'sin', 'abs', 'sqrt', 'clamp', 'smoothstep', 'mix', `${jsField}; return terrainHeight(x,z);`);
-export const arcticHeight = (x, z, farShore) => sample(farShore, x, z, Math.sin, Math.abs, Math.sqrt, clamp, smoothstep, mix);
+// built once, so the engine can compile the helpers: this is called for every point of the ground
+const sample = new Function('sin', 'abs', 'sqrt', 'clamp', 'smoothstep', 'mix', `let uX2 = 0; ${jsField}; return (far, x, z) => { uX2 = far; return terrainHeight(x,z); };`)(Math.sin, Math.abs, Math.sqrt, clamp, smoothstep, mix);
+export const arcticHeight = (x, z, farShore) => sample(farShore, x, z);

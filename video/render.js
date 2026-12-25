@@ -34,9 +34,10 @@ function virtualClock() {
  * @param {string[]} [o.click]  selectors to click once the page has loaded, before the first frame
  * @param {string} [o.channel]  browser Playwright launches ("chrome", "msedge", or "chromium" for its own build)
  * @param {number} [o.scale]    device pixel ratio for the capture; frames are scaled back to width×height (supersampling)
+ * @param {boolean} [o.bt709] encode with the HD colour matrix and tag it (needs captureFormat 'jpeg')
  * @returns {Promise<string>} the output path
  */
-export async function renderVideo({ page: target, out, duration = 10, fps = 30, width = 1920, height = 1080, click = [], channel = 'chrome', captureFormat = 'png', start = 0, siteRoot, scale = 1 }) {
+export async function renderVideo({ page: target, out, duration = 10, fps = 30, width = 1920, height = 1080, click = [], channel = 'chrome', captureFormat = 'png', start = 0, siteRoot, scale = 1, bt709 = false }) {
   const name = basename(new URL(target, 'http://x/').pathname, '.html') || 'index';
   out = resolve(root, out ?? `video/out/${name}.mp4`);
   mkdirSync(dirname(out), { recursive: true });
@@ -50,6 +51,7 @@ export async function renderVideo({ page: target, out, duration = 10, fps = 30, 
   const ffmpeg = spawn(process.env.FFMPEG_PATH || ffmpegStatic, [
     '-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', captureFormat === 'jpeg' ? 'mjpeg' : 'png', '-i', '-',
     ...(scale !== 1 ? ['-vf', `scale=${width}:${height}:flags=lanczos`] : []),
+    ...(bt709 ? ['-vf', 'scale=in_color_matrix=bt601:in_range=full:out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv'] : []),
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-movflags', '+faststart', out,
   ], { stdio: ['pipe', 'inherit', 'inherit'] });
   const encoded = once(ffmpeg, 'close');

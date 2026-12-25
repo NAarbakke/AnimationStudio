@@ -12,7 +12,7 @@ export const lin = (hex: number) => new THREE.Color(hex).convertSRGBToLinear();
 
 export interface Stage {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls;
-  bloom: UnrealBloomPass; pr: () => number; size: () => [number, number];
+  bloom: UnrealBloomPass; composer: EffectComposer; pr: () => number; size: () => [number, number];
   onResize: (fn: () => void) => void; render: (rawDt: number, time: number) => void;
 }
 
@@ -68,7 +68,7 @@ export function createStage(canvas: HTMLCanvasElement, host: HTMLElement, { dept
   new ResizeObserver(resize).observe(host);
 
   return {
-    renderer, scene, camera, controls, bloom,
+    renderer, scene, camera, controls, bloom, composer,
     pr: () => Q.pr,
     size: () => [host.clientWidth, host.clientHeight],
     onResize: fn => { hooks.push(fn); resize(); },

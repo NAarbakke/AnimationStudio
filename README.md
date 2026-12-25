@@ -34,7 +34,8 @@ site/                the website (Vite root): everything here ends up in dist/
     engine/          liquid-engine lab (plain JS module)
     srm/             solid-motor lab: main, burn worker, ballistics, CAD loader, grain volume renderer
     math/            maths page: shows a hint where a film has not been rendered yet
-    conops/          Burevestnik ConOps film (main.js; arctic.js: the Novaya Zemlya terrain shaders)
+    conops/          Burevestnik ConOps film (main.js; arctic.js: the Novaya Zemlya landforms; world.js: sky, ground, sea and light;
+                     smoke.js; shutter.js: motion blur for renders)
     drone/           Razorbill drop film
     x12/             X-12 Autonomous film (fjord terrain, Gerstner sea, wake and spray, launcher rig, HUD)
   public/models/     models the site loads, served as-is at /models/ (srm.glb, srm.json, razorbill.glb, vegetation.glb,
@@ -65,7 +66,7 @@ video/
   hf.js              HyperFrames CLI wrapper (bundled ffmpeg/ffprobe on PATH)
   index.html         HyperFrames composition: the solid-motor film
   showcase.html      HyperFrames composition: the showcase edit
-  conops/            export.js (full ConOps delivery), review.js (timeline checks)
+  conops/            export.js (full ConOps delivery), review.js (timeline checks), score.js (its soundtrack), textures.js (packs the scans)
   manim/             ManimGX equation scenes: kit.py, srm.py, engine.py, their data (srm.json, engine.json,
                      from export.js), insert.js (renders the films) and requirements.txt (its venv)
   clips/ out/ site/ conops-site/     generated, git-ignored
@@ -148,7 +149,7 @@ that everything runs offline. The fonts (IBM Plex Mono, Saira Condensed) are in 
 | `video` | Solid-motor film through HyperFrames → `video/out/srm-hyperframes.mp4` |
 | `insert` | Export the labs' physics, render the ManimGX films → `video/clips/*-math.mp4` and `site/public/videos/` |
 | `sample` | Clip every page, make the inserts, cut the showcase → `video/out/showcase.mp4` |
-| `video:conops` | Build, then the full ConOps delivery → `video/out/burevestnik-conops.mp4` |
+| `video:conops` | Build, then the full ConOps delivery → `video/out/burevestnik-conops-v2.mp4` (`burevestnik-conops.mp4` is the first film, October 2026) |
 | `video:conops:review` | Sample the ConOps timeline and check cutaway labels → `video/out/conops-review/` |
 | `video:drone` | Operation SKYFALL film → `video/out/operation-skyfall.mp4` (39 s, 1080p, 30 fps) |
 | `video:skyfall` | Operation SKYFALL programme film (design, assembly, field tests, with a timeline) → `video/out/operation-skyfall-programme.mp4` (77 s) |
@@ -270,20 +271,24 @@ Cycles. Run `npm run blender -- burevestnik/burevestnik.py` after changing it. T
 the materials in `site/src/conops/main.js`; the vertices only carry AO, seams and weathering. The launcher, shelter, containers and
 other site furniture are invented scene dressing. The cutaway internals are still built in `main.js`.
 The skin has the belly intake cut into the fairing shoulder, with its duct, and a recessed tail base. A `nozzle` node is
-exported too (the film still draws its own). The same run writes `blender/burevestnik/out/burevestnik-cruise.glb`: the missile as
+exported too. The film uses all of it. The same run writes `blender/burevestnik/out/burevestnik-cruise.glb`: the missile as
 it flies (wings and tails deployed, no boosters), a lighter hull without rivets, the red paint baked into the vertex colours and AO
 baked over the whole assembly. AeroSim's terrain-flight pages use it (`scripts/bake_burevestnik_model.py` there).
 
 ```bash
 npm run video:conops:review   # sample the timeline, check cutaway label placement
-npm run video:conops          # video/out/burevestnik-conops.mp4: 3:00, 1080p, 30 fps, ambient audio
+npm run video:conops          # video/out/burevestnik-conops-v2.mp4: 3:00, 1080p, 30 fps, ambient audio
 ```
+
+Sky, rock, tundra, snow and concrete are Poly Haven scans (CC0), packed into `site/public/textures/conops/` by `node video/conops/textures.js`
+(needs the scans that `video/x12/assets.js` and `video/launch/assets.js` download). In `?film` every frame averages six moments of a
+1/60 s shutter; `&samples=1` is quicker for checks.
 
 The export renders six 30 s sections from a frozen copy of the build (`video/conops-site/`) into
 `video/out/conops-parts-<hash>/`, so `--resume` continues an interrupted run and `--mux-only` only redoes the
-audio and chapters. The final MP4 has chapter markers, source/uncertainty cards and a quiet synthesized ambient
-soundtrack; on-screen captions carry the explanation. Media validation details go to
-`video/out/burevestnik-conops.validation.json`.
+audio and chapters. The final MP4 has chapter markers, source/uncertainty cards and a synthesized ambient
+soundtrack (`score.js`, no weapon sounds); on-screen captions carry the explanation. Media validation details go to
+`video/out/burevestnik-conops-v2.validation.json`.
 
 ### Web copies
 

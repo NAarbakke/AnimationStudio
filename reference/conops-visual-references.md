@@ -22,6 +22,8 @@ distant mountain ridges, dark sea and cool maritime light. Landscape reference:
 [NASA MODIS, Novaya Zemlya, July 27, 2009](https://modis.gsfc.nasa.gov/gallery/individual.php?db_date=2009-08-03).
 The terrain is procedural, not a DEM or a surveyed reconstruction of a launch
 facility. The film's source card says this explicitly.
+The sky and the rock, tundra, snow and concrete surfaces are Poly Haven scans (CC0)
+chosen for the look, not for the place.
 
 Use `tools/pdf/inspect_pdf.py` to regenerate the paper's text and page images.
 See `tools/pdf/README.md` for installation and usage. Extracted references live
